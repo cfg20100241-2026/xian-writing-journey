@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>长安留学手记 · 中级汉语写作互动平台</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 独立账号登录入口门户 -->
+  <div class="auth-gate hidden" id="authGate">
+    <div class="auth-card">
+      <div class="auth-hero">
+        <div class="brand-seal" style="width:48px;height:48px;font-size:18px;">长安</div>
+        <div>
+          <h2>长安留学手记 · 丝路写作互动课堂</h2>
+          <p>《发展汉语（第三版）中级写作Ⅰ》西安实景情境版 · 独立账号学习留痕</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth-tab="student">🎓 学生账号入口</button>
+        <button class="auth-tab" data-auth-tab="teacher">👩‍🏫 教师管理看板</button>
+      </div>
+
+      <!-- 学生登录/注册表单 -->
+      <div id="authStudentPanel">
+        <div id="quickAccountsBox" class="quick-accounts hidden"></div>
+
+        <div class="auth-form-grid">
+          <div class="auth-field">
+            <label for="loginStudentId">学号 / 账号 ID *</label>
+            <input type="text" id="loginStudentId" class="text-input" placeholder="如：20260101 或 Alim2026" />
+          </div>
+          <div class="auth-field">
+            <label for="loginStudentName">姓名（首次登录必填）</label>
+            <input type="text" id="loginStudentName" class="text-input" placeholder="如：阿里木 / Alim" />
+          </div>
+          <div class="auth-field">
+            <label for="loginCountry">我的国家（中亚五国）</label>
+            <select id="loginCountry" class="text-input">
+              <option value="kz">哈萨克斯坦 · 阿拉木图</option>
+              <option value="uz">乌兹别克斯坦 · 撒马尔罕</option>
+              <option value="kg">吉尔吉斯斯坦 · 比什凯克</option>
+              <option value="tj">塔吉克斯坦 · 杜尚别</option>
+              <option value="tm">土库曼斯坦 · 阿什哈巴德</option>
+            </select>
+          </div>
+          <div class="auth-field">
+            <label for="loginPin">学习口令（4位数字，防误登）</label>
+            <input type="password" id="loginPin" class="text-input" placeholder="默认 1234" value="1234" />
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 16px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;font-size:13.5px;">
+            <span>选择角色形象：</span>
+            <label class="radio-pill"><input type="radio" name="loginGender" value="m" checked /> 👦 男生</label>
+            <label class="radio-pill"><input type="radio" name="loginGender" value="f" /> 👧 女生</label>
+          </div>
+          <span style="font-size:12px;color:var(--ink-muted);">所有练习、造句与作文将自动按学号留痕保存</span>
+        </div>
+
+        <div class="auth-error hidden" id="studentAuthError"></div>
+        <button class="btn-primary" id="btnStudentLogin" style="width:100%;justify-content:center;padding:12px;font-size:15px;">
+          进入长安留学写作之旅 →
+        </button>
+      </div>
+
+      <!-- 教师登录表单 -->
+      <div id="authTeacherPanel" class="hidden">
+        <p style="font-size:13.5px;color:var(--ink-secondary);margin-bottom:14px;">
+          教师看板可查看本机所有学生的学习留痕轨迹、练习正确率与作文，并支持<strong>批量导入学生提交的学习档案（.json）</strong>和<strong>导出全班成绩汇总表（Excel/CSV）</strong>。
+        </p>
+        <div class="auth-field" style="margin-bottom:14px;">
+          <label for="teacherPassInput">教师管理口令（默认：<code>xian2026</code>）</label>
+          <input type="password" id="teacherPassInput" class="text-input" placeholder="请输入教师口令" />
+        </div>
+        <div class="auth-error hidden" id="teacherAuthError"></div>
+        <button class="btn-primary" id="btnTeacherLogin" style="width:100%;justify-content:center;padding:12px;font-size:15px;">
+          进入教师管理看板 →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 顶部导航栏 -->
+  <header class="top-bar">
+    <div class="brand" id="btnHome" title="返回路线总览">
+      <div class="brand-seal">长安</div>
+      <div class="brand-text">
+        <h1>长安留学手记</h1>
+        <p>《发展汉语·中级写作Ⅰ》西安实景互动课堂</p>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <div class="country-picker" id="countryPickerBox" title="切换家乡国家">
+        <span>🌏</span>
+        <select id="countrySelect" aria-label="选择中亚国家">
+          <option value="kz">哈萨克斯坦</option>
+          <option value="uz">乌兹别克斯坦</option>
+          <option value="kg">吉尔吉斯斯坦</option>
+          <option value="tj">塔吉克斯坦</option>
+          <option value="tm">土库曼斯坦</option>
+        </select>
+      </div>
+      <div class="gender-toggle" id="genderToggle" title="切换留学生主角形象（男生 / 女生）">
+        <button class="gender-btn active" data-gender="m">👦 男</button>
+        <button class="gender-btn" data-gender="f">👧 女</button>
+      </div>
+      <div class="progress-pill" id="progressPill" title="已完成章节进度">
+        <span class="pill-dot"></span>
+        <span id="progressText">已完成 0 / 14 幕</span>
+      </div>
+      <button class="btn-ghost" id="btnOverview">🗺️ 路线</button>
+      <button class="btn-ghost" id="btnPatterns">📚 句型</button>
+      <button class="btn-ghost" id="btnPortfolio">📝 档案与留痕</button>
+      <div class="user-badge" id="userBadge" title="点击切换账号或退出登录">
+        <span id="userBadgeText">未登录</span>
+        <button class="logout-mini" id="btnLogout">切换</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主布局 -->
+  <div class="app-shell" id="appShell">
+    <!-- 左侧路线目录 -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-title">长安时间线</div>
+        <button class="sort-toggle" id="btnSortToggle" title="切换故事顺序或教材原课顺序">
+          按故事线 ⇄
+        </button>
+      </div>
+      <nav class="chapter-nav" id="chapterNav"></nav>
+    </aside>
+
+    <!-- 右侧主内容区 -->
+    <main class="main-stage" id="mainStage">
+      <!-- 动态渲染：总览页 / 单幕学习页 / 句型速查页 / 学习档案页 / 教师看板 -->
+    </main>
+  </div>
+
+  <!-- 语法微卡片浮层 -->
+  <div class="modal-backdrop hidden" id="patternModal">
+    <div class="modal-card">
+      <button class="modal-close" id="modalClose" aria-label="关闭">×</button>
+      <div class="modal-badge" id="modalBadge">核心句型</div>
+      <h3 id="modalTitle"></h3>
+      <p class="modal-formula" id="modalFormula"></p>
+      <p class="modal-desc" id="modalDesc"></p>
+      <div class="modal-tip hidden" id="modalTip"></div>
+      <div class="modal-examples" id="modalExamples"></div>
+    </div>
+  </div>
+
+  <!-- 实物大图鉴赏灯箱 -->
+  <div class="modal-backdrop hidden" id="lightboxModal">
+    <div class="modal-card" style="max-width:620px;padding:18px;">
+      <button class="modal-close" id="lightboxClose" aria-label="关闭">×</button>
+      <img id="lightboxImg" src="" alt="" style="width:100%;max-height:380px;object-fit:cover;border-radius:12px;margin-bottom:12px;" />
+      <div class="modal-badge" id="lightboxTag"></div>
+      <h3 id="lightboxTitle" style="margin-bottom:6px;"></h3>
+      <p id="lightboxDesc" style="font-size:14.5px;color:var(--ink-secondary);"></p>
+    </div>
+  </div>
+
+  <!-- 数据与脚本 -->
+  <script src="js/visuals.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/auth-tracker.js"></script>
+  <script src="js/data-part1.js"></script>
+  <script src="js/data-part2.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
