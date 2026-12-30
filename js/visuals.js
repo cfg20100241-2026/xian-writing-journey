@@ -99,8 +99,8 @@ window.XIAN_VISUALS = (function () {
       </svg>`
     },
     zhang: {
-      name: "张晨（陕西语伴）",
-      badge: "陕西语伴",
+      name: "张晨（中国朋友）",
+      badge: "中国朋友",
       color: "#2b6756",
       svg: `<svg viewBox="0 0 200 240" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -268,6 +268,93 @@ window.XIAN_VISUALS = (function () {
         <path d="M100 94 L98 107 Q100 109 103 107" stroke="#c48e60" stroke-width="2" fill="none"/>
         <path d="M86 117 Q100 126 114 117" stroke="#753128" stroke-width="2.8" fill="none" stroke-linecap="round"/>
       </svg>`
+    },
+    alim: {
+      name: "阿里木（哈萨克斯坦同学）",
+      badge: "阿拉木图好友",
+      color: "#1c6b78",
+      svg: `<svg viewBox="0 0 200 240" xmlns="http://www.w3.org/2000/svg">
+        <path d="M24 240 C26 176 58 156 100 156 C142 156 174 176 176 240 Z" fill="#1c5d6e"/>
+        <path d="M76 156 L100 198 L124 156 Z" fill="#fffdf8"/>
+        <path d="M68 160 L100 200 L132 160" fill="none" stroke="#f0c869" stroke-width="4"/>
+        <rect x="86" y="130" width="28" height="32" rx="11" fill="#f5d1ab"/>
+        <ellipse cx="60" cy="98" rx="6.5" ry="10.5" fill="#ecc096"/>
+        <ellipse cx="140" cy="98" rx="6.5" ry="10.5" fill="#ecc096"/>
+        <path d="M52 92 C48 38 152 38 148 92 C142 66 124 54 100 54 C76 54 58 66 52 92 Z" fill="#231a14"/>
+        <path d="M63 85 C63 126 78 141 100 141 C122 141 137 126 137 85 C137 56 122 48 100 48 C78 48 63 56 63 85 Z" fill="#f6d5b2"/>
+        <path d="M56 84 C60 48 86 40 108 42 C132 44 144 58 144 84 C132 66 116 60 102 68 C90 58 72 62 56 84 Z" fill="#231a14"/>
+        <path d="M60 54 Q100 32 140 54 L135 42 Q100 24 65 42 Z" fill="#1c5d6e" stroke="#f0c869" stroke-width="2"/>
+        <path d="M73 84 Q82 79 91 84" stroke="#231a14" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+        <path d="M109 84 Q118 79 127 84" stroke="#231a14" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+        <circle cx="82" cy="95" r="4.5" fill="#211812"/><circle cx="83.5" cy="93.5" r="1.5" fill="#fff"/>
+        <circle cx="118" cy="95" r="4.5" fill="#211812"/><circle cx="119.5" cy="93.5" r="1.5" fill="#fff"/>
+        <path d="M88 117 Q100 127 112 117" stroke="#8a3d36" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      </svg>`
+    },
+    aida: {
+      name: "艾达（吉尔吉斯斯坦同学）",
+      badge: "比什凯克好友",
+      color: "#a83c32",
+      svg: `<svg viewBox="0 0 200 240" xmlns="http://www.w3.org/2000/svg">
+        <path d="M46 86 C36 142 36 196 52 234 L148 234 C164 196 164 142 154 86 C148 34 52 34 46 86 Z" fill="#281c15"/>
+        <path d="M28 240 C30 176 60 158 100 158 C140 158 170 176 172 240 Z" fill="#9c3232"/>
+        <path d="M62 162 Q100 198 138 162" fill="none" stroke="#fff7e6" stroke-width="5" stroke-dasharray="6 4"/>
+        <rect x="88" y="130" width="24" height="32" rx="10" fill="#f7d7b8"/>
+        <path d="M64 86 C64 125 79 140 100 140 C121 140 136 125 136 86 C136 58 120 48 100 48 C80 48 64 58 64 86 Z" fill="#f9dcc0"/>
+        <path d="M56 90 C54 40 84 34 100 34 C116 34 146 40 144 90 C134 68 118 58 100 62 C82 58 66 68 56 90 Z" fill="#281c15"/>
+        <path d="M62 60 Q100 36 138 60" fill="none" stroke="#f7e6c4" stroke-width="5" stroke-linecap="round"/>
+        <path d="M72 84 Q82 78 91 84" stroke="#281c15" stroke-width="2.2" fill="none"/>
+        <path d="M109 84 Q118 78 128 84" stroke="#281c15" stroke-width="2.2" fill="none"/>
+        <ellipse cx="82" cy="95" rx="5.2" ry="5.6" fill="#261912"/><circle cx="84" cy="93" r="1.8" fill="#fff"/>
+        <ellipse cx="118" cy="95" rx="5.2" ry="5.6" fill="#261912"/><circle cx="120" cy="93" r="1.8" fill="#fff"/>
+        <ellipse cx="72" cy="107" rx="6" ry="3.2" fill="#eb8f85" opacity="0.45"/>
+        <ellipse cx="128" cy="107" rx="6" ry="3.2" fill="#eb8f85" opacity="0.45"/>
+        <path d="M90 116 Q100 125 110 116" stroke="#b03a38" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+      </svg>`
+    },
+    farrukh: {
+      name: "法鲁赫（塔吉克斯坦同学）",
+      badge: "杜尚别好友",
+      color: "#3f6a47",
+      svg: `<svg viewBox="0 0 200 240" xmlns="http://www.w3.org/2000/svg">
+        <path d="M24 240 C26 176 58 156 100 156 C142 156 174 176 176 240 Z" fill="#3a5e40"/>
+        <path d="M78 156 L100 202 L122 156 Z" fill="#f7f2e6"/>
+        <path d="M72 158 L100 198 L128 158" fill="none" stroke="#d9a13b" stroke-width="3.5"/>
+        <rect x="86" y="130" width="28" height="32" rx="11" fill="#f2cca4"/>
+        <ellipse cx="60" cy="98" rx="6.5" ry="10.5" fill="#e8bf96"/>
+        <ellipse cx="140" cy="98" rx="6.5" ry="10.5" fill="#e8bf96"/>
+        <path d="M54 90 C50 40 150 40 146 90 C142 66 124 54 100 54 C76 54 58 66 54 90 Z" fill="#211812"/>
+        <path d="M63 85 C63 126 78 141 100 141 C122 141 137 126 137 85 C137 56 122 48 100 48 C78 48 63 56 63 85 Z" fill="#f3cfa8"/>
+        <path d="M58 82 C62 46 88 38 108 40 C130 42 142 56 142 82 C132 64 116 58 102 66 C90 58 72 64 58 82 Z" fill="#211812"/>
+        <path d="M72 83 Q82 78 91 83" stroke="#211812" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path d="M109 83 Q118 78 128 83" stroke="#211812" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <circle cx="82" cy="95" r="4.5" fill="#211812"/><circle cx="83.5" cy="93.5" r="1.5" fill="#fff"/>
+        <circle cx="118" cy="95" r="4.5" fill="#211812"/><circle cx="119.5" cy="93.5" r="1.5" fill="#fff"/>
+        <path d="M88 117 Q100 126 112 117" stroke="#7c3630" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      </svg>`
+    },
+    mehri: {
+      name: "梅赫丽（土库曼斯坦同学）",
+      badge: "阿什哈巴德好友",
+      color: "#8f2223",
+      svg: `<svg viewBox="0 0 200 240" xmlns="http://www.w3.org/2000/svg">
+        <path d="M46 86 C36 142 36 196 52 234 L148 234 C164 196 164 142 154 86 C148 34 52 34 46 86 Z" fill="#261912"/>
+        <path d="M28 240 C30 176 60 158 100 158 C140 158 170 176 172 240 Z" fill="#7d1f20"/>
+        <path d="M62 162 Q100 198 138 162" fill="none" stroke="#f2c96b" stroke-width="5"/>
+        <circle cx="100" cy="186" r="6" fill="#f7e6c4" stroke="#d9a13b" stroke-width="2"/>
+        <rect x="88" y="130" width="24" height="32" rx="10" fill="#f7d7b8"/>
+        <path d="M64 86 C64 125 79 140 100 140 C121 140 136 125 136 86 C136 58 120 48 100 48 C80 48 64 58 64 86 Z" fill="#f9dcc0"/>
+        <path d="M56 90 C54 40 84 34 100 34 C116 34 146 40 144 90 C134 68 118 58 100 62 C82 58 66 68 56 90 Z" fill="#261912"/>
+        <path d="M62 56 Q100 34 138 56 L132 42 Q100 26 68 42 Z" fill="#7d1f20" stroke="#f2c96b" stroke-width="2"/>
+        <circle cx="100" cy="39" r="3.5" fill="#f7e6c4"/>
+        <path d="M72 84 Q82 78 91 84" stroke="#261912" stroke-width="2.2" fill="none"/>
+        <path d="M109 84 Q118 78 128 84" stroke="#261912" stroke-width="2.2" fill="none"/>
+        <ellipse cx="82" cy="95" rx="5.2" ry="5.6" fill="#261912"/><circle cx="84" cy="93" r="1.8" fill="#fff"/>
+        <ellipse cx="118" cy="95" rx="5.2" ry="5.6" fill="#261912"/><circle cx="120" cy="93" r="1.8" fill="#fff"/>
+        <ellipse cx="72" cy="107" rx="6" ry="3.2" fill="#eb8f85" opacity="0.45"/>
+        <ellipse cx="128" cy="107" rx="6" ry="3.2" fill="#eb8f85" opacity="0.45"/>
+        <path d="M90 116 Q100 125 110 116" stroke="#b03a38" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+      </svg>`
     }
   };
 
@@ -275,6 +362,10 @@ window.XIAN_VISUALS = (function () {
     if (side === "me") return gender === "f" ? "me_f" : "me_m";
     if (!speaker) return "zhang";
     if (speaker.includes("张晨")) return "zhang";
+    if (speaker.includes("阿里木")) return "alim";
+    if (speaker.includes("艾达")) return "aida";
+    if (speaker.includes("法鲁赫")) return "farrukh";
+    if (speaker.includes("梅赫丽")) return "mehri";
     if (speaker.includes("阿米娜") || speaker.includes("艾登") || speaker.includes("大卫")) return "amina";
     if (speaker.includes("陈老师") || speaker.includes("老师")) return "chen";
     if (speaker.includes("王阿姨") || speaker.includes("房东")) return "aunt";

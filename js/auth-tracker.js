@@ -243,6 +243,39 @@ window.XIAN_AUTH = (function () {
     URL.revokeObjectURL(url);
   }
 
+  function saveTeacherFeedback(studentId, chapterId, { stars, comment }) {
+    const users = loadAllUsers();
+    const u = users[studentId];
+    if (!u) return null;
+    u.teacherFeedback = u.teacherFeedback || {};
+    u.teacherFeedback[chapterId] = {
+      stars: Number(stars) || 0,
+      comment: (comment || "").trim(),
+      updatedAt: nowStr()
+    };
+    appendLog(u, `收到教师批改评语（${stars}⭐）`);
+    saveAllUsers(users);
+    return u;
+  }
+
+  function exportStudentFeedbackJson(studentId) {
+    const users = loadAllUsers();
+    const u = users[studentId];
+    if (!u) return;
+    const payload = {
+      schema: "xian_writing_student_record_v2",
+      exportedAt: nowStr(),
+      student: u
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `含教师评语_${u.studentId}_${u.name}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return {
     TEACHER_PASS,
     loadAllUsers,
@@ -257,6 +290,8 @@ window.XIAN_AUTH = (function () {
     computeStudentStats,
     exportCurrentStudentJson,
     importStudentJsonText,
-    exportClassCsv
+    exportClassCsv,
+    saveTeacherFeedback,
+    exportStudentFeedbackJson
   };
 })();

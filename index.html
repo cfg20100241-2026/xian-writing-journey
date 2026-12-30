@@ -109,6 +109,7 @@
         <button class="gender-btn active" data-gender="m">👦 男</button>
         <button class="gender-btn" data-gender="f">👧 女</button>
       </div>
+      <button class="btn-ghost" id="btnVocabToggle" title="显示或隐藏生词拼音与俄语注释">🇷🇺 生词俄语: 开</button>
       <div class="progress-pill" id="progressPill" title="已完成章节进度">
         <span class="pill-dot"></span>
         <span id="progressText">已完成 0 / 14 幕</span>
@@ -116,6 +117,7 @@
       <button class="btn-ghost" id="btnOverview">🗺️ 路线</button>
       <button class="btn-ghost" id="btnPatterns">📚 句型</button>
       <button class="btn-ghost" id="btnPortfolio">📝 档案与留痕</button>
+      <button class="btn-ghost hidden" id="btnTeacherPreview" style="border-color:var(--jade);color:var(--jade);font-weight:700;">👁️ 预览互动课程</button>
       <div class="user-badge" id="userBadge" title="点击切换账号或退出登录">
         <span id="userBadgeText">未登录</span>
         <button class="logout-mini" id="btnLogout">切换</button>
@@ -169,7 +171,9 @@
   <!-- 数据与脚本 -->
   <script src="js/visuals.js"></script>
   <script src="js/items.js"></script>
+  <script src="js/vocab-ru.js"></script>
   <script src="js/auth-tracker.js"></script>
+  <script src="js/audio-manifest.js"></script>
   <script src="js/data-part1.js"></script>
   <script src="js/data-part2.js"></script>
   <script src="js/app.js"></script>

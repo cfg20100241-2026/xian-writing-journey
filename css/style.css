@@ -2161,6 +2161,293 @@ body {
   flex-shrink: 0;
 }
 
+/* ==================== HSK 3-4 俄语脚手架、双向文化卡与新练习样式 ==================== */
+.vocab-bar {
+  background: #f3f7fb;
+  border: 1px solid #c9d9ea;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-top: 16px;
+}
+
+.vocab-bar-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #244a72;
+  margin-bottom: 10px;
+}
+
+.vocab-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+
+.vocab-chip {
+  background: #fff;
+  border: 1px solid #d5e2ef;
+  border-radius: 9px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vocab-chip-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vocab-word {
+  font-weight: 700;
+  font-size: 14.5px;
+  color: var(--ink-primary);
+}
+
+.vocab-pinyin {
+  font-size: 12px;
+  color: #2b6756;
+  font-weight: 600;
+}
+
+.vocab-ru {
+  font-size: 12px;
+  color: #3f5872;
+}
+
+/* 长安生活小锦囊 & 西安↔中亚双向文化卡 */
+.culture-duo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.culture-card {
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: 13.5px;
+  line-height: 1.68;
+}
+
+.culture-card.xian {
+  background: #fbf5e8;
+  border: 1px solid #e6d1a5;
+}
+
+.culture-card.silkroad {
+  background: #eef6f3;
+  border: 1px solid #b9dacd;
+}
+
+.culture-card h5 {
+  font-size: 14px;
+  margin-bottom: 6px;
+  color: var(--ink-primary);
+}
+
+.dialect-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  background: #fff;
+  border: 1px dashed #c8a258;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  color: #6b4308;
+}
+
+/* 交互标点填空 */
+.punct-quiz-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.punct-sentence-line {
+  font-size: 16px;
+  line-height: 2.2;
+  background: var(--bg-paper);
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin: 10px 0;
+}
+
+.punct-select {
+  border: 1.5px solid var(--cinnabar);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cinnabar);
+  background: #fff;
+  margin: 0 3px;
+  cursor: pointer;
+}
+
+/* 篇章拼图（段落排序）& 半成品范文填空 */
+.scaffold-box {
+  background: var(--bg-paper);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 18px;
+}
+
+.para-slot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.para-card-btn {
+  text-align: left;
+  background: #fff;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.para-card-btn:hover {
+  border-color: var(--cinnabar);
+  background: var(--cinnabar-soft);
+}
+
+.para-card-btn.selected {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.para-card-btn.in-order {
+  background: var(--gold-soft);
+  border-color: #d6b163;
+}
+
+.cloze-body {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 15px;
+  line-height: 2.2;
+  margin: 10px 0;
+}
+
+.cloze-select {
+  border: 1.5px solid var(--jade);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--jade);
+  background: #f5fbf8;
+  margin: 0 3px;
+  cursor: pointer;
+}
+
+/* 写作实用词库 & 自查清单 */
+.word-bank-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.word-bank-chip {
+  border: 1px solid #d5e2ef;
+  background: #f3f7fb;
+  color: #244a72;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.word-bank-chip:hover {
+  background: #dce8f5;
+}
+
+.selfcheck-list {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 12.5px;
+}
+
+.selfcheck-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  color: var(--ink-secondary);
+}
+
+.selfcheck-item.ok {
+  color: var(--jade);
+  font-weight: 600;
+}
+
+/* 教师评语卡 */
+.teacher-fb-box {
+  background: #fff8eb;
+  border: 1.5px solid #e6cb8e;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 10px;
+}
+
+.teacher-fb-box textarea {
+  width: 100%;
+  min-height: 68px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  margin: 8px 0;
+  font-family: var(--font-sans);
+}
+
+.star-picker {
+  display: inline-flex;
+  gap: 4px;
+  cursor: pointer;
+  font-size: 18px;
+}
+
+.star-picker span {
+  color: #d6cbb8;
+}
+
+.star-picker span.on {
+  color: #d99b26;
+}
+
+.teacher-preview-banner {
+  background: #e8f3ef;
+  border: 1.5px solid #9ccab9;
+  color: #174b3b;
+  border-radius: 12px;
+  padding: 10px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
 /* 响应式 */
 @media (max-width: 960px) {
   .app-shell {

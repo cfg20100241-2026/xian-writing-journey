@@ -7,19 +7,48 @@
   const VISUALS = window.XIAN_VISUALS || { CHARACTERS: {}, SCENES: {}, getCharacterKey: () => "zhang" };
   const ITEMS = window.XIAN_CULTURAL_ITEMS || {};
   const CHAPTER_ITEMS = window.XIAN_CHAPTER_ITEMS || {};
+  const VOCAB_RU = window.XIAN_VOCAB_RU || {};
+  const CULTURE_CARDS = window.XIAN_CULTURE_CARDS || {};
+  const WORD_BANKS = window.XIAN_WORD_BANKS || {};
+  const PARA_ORDERS = window.XIAN_PARAGRAPH_ORDERS || {};
+  const GUIDED_CLOZES = window.XIAN_GUIDED_CLOZES || {};
+  const FLOWING_DRILLS = window.XIAN_FLOWING_DRILLS || {};
   const AUTH = window.XIAN_AUTH;
 
   const state = {
     view: "overview", // overview | chapter | patterns | portfolio | teacher
+    teacherPreviewing: false,
+    previewCountryId: "kz",
+    previewGender: "m",
     currentChapterId: CHAPTERS[0]?.id || "ch1",
     currentStep: "scene", // scene | patterns | practice | model | write
     sortMode: "story",
     modelHighlight: true,
+    showVocabRu: true,
     patternSearch: "",
     dialogueIdx: 0,
     showFullTranscript: false,
-    selectedTeacherStudentId: null
+    selectedTeacherStudentId: null,
+    // 缓存打乱后的选项顺序，避免每次点按钮重绘时选项乱跳
+    shuffleCache: {}
   };
+
+  function getShuffledOrder(key, length) {
+    if (!state.shuffleCache[key] || state.shuffleCache[key].length !== length) {
+      const arr = Array.from({ length }, (_, i) => i);
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      // 尽量避免 choice 题每次都恰好把第 0 项放在第一个
+      if (length >= 2 && arr[0] === 0) {
+        const swapIdx = 1 + Math.floor(Math.random() * (length - 1));
+        [arr[0], arr[swapIdx]] = [arr[swapIdx], arr[0]];
+      }
+      state.shuffleCache[key] = arr;
+    }
+    return state.shuffleCache[key];
+  }
 
   function getStudent() {
     return AUTH ? AUTH.getCurrentStudent() : null;
@@ -27,7 +56,7 @@
 
   function getCountry() {
     const stu = getStudent();
-    const cid = stu?.countryId || "kz";
+    const cid = stu?.countryId || state.previewCountryId || "kz";
     return COUNTRIES.find((c) => c.id === cid) || COUNTRIES[0];
   }
 
@@ -52,8 +81,26 @@
       .replace(/"/g, "&quot;");
   }
 
-  // 智能优选自然中文神经人声
+  // 更严格的热身造句校验（防止学生输入“为了为了为了为了”通过）
+  function validateQuickTrySentence(text, pattern) {
+    const val = (text || "").trim();
+    if (val.length < 7) return { passed: false, hint: "再写完整一点（至少 7 个字）…" };
+    const cleanChars = val.replace(/[\s，。！？；：、“”‘’《》（）,.!?;:"'()\[\]_—-]/g, "");
+    const uniqueCount = new Set(Array.from(cleanChars)).size;
+    if (uniqueCount < 5) return { passed: false, hint: "别只重复同样的词哦，试着写一句完整的话！" };
+    try {
+      const re = new RegExp(pattern.detectRegex);
+      if (!re.test(val)) return { passed: false, hint: `还没用到“${pattern.name}”哦…` };
+    } catch (e) {
+      return { passed: false, hint: "再完善一下…" };
+    }
+    return { passed: true, hint: "✓ 句型用对了！棒棒的！" };
+  }
+
+  // 优先播放微软神经自然人声 MP3（edge-tts 预生成），否则降级为分句自然 Web Speech API
   let currentTtsBtn = null;
+  let currentAudioEl = null;
+  let speechQueueCancelled = false;
   let cachedVoices = [];
   function refreshVoices() {
     if ("speechSynthesis" in window) {
@@ -85,6 +132,11 @@
   }
 
   function stopSpeech() {
+    speechQueueCancelled = true;
+    if (currentAudioEl) {
+      try { currentAudioEl.pause(); currentAudioEl.currentTime = 0; } catch (e) {}
+      currentAudioEl = null;
+    }
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     if (currentTtsBtn) {
       currentTtsBtn.classList.remove("speaking");
@@ -93,34 +145,82 @@
     }
   }
 
-  function speakChinese(rawText, btn) {
+  function lookupNeuralAudio(rawText) {
+    const manifest = window.XIAN_AUDIO_MANIFEST || {};
+    const resolved = tpl(rawText).replace(/\[\/?p\d+\]/g, "").trim();
+    if (manifest[resolved]) return manifest[resolved];
+    const defaultResolved = String(rawText || "")
+      .replace(/\[\/?p\d+\]/g, "")
+      .replace(/\{country\}/g, "哈萨克斯坦")
+      .replace(/\{city\}/g, "阿拉木图")
+      .replace(/\{food\}/g, "手抓饭")
+      .replace(/\{landmark\}/g, "天山雪峰")
+      .trim();
+    // 只有原句不含动态 {country}/{city} 时才直接复用默认音轨，避免读错学生自己选择的国家
+    if (!/\{(country|city|food|landmark)\}/.test(rawText || "") && manifest[defaultResolved]) {
+      return manifest[defaultResolved];
+    }
+    return null;
+  }
+
+  function speakViaWebSpeechChunks(clean, btn) {
     if (!("speechSynthesis" in window)) {
-      alert("当前浏览器暂不支持语音朗读，建议使用 Microsoft Edge 浏览器以获得自然人声。");
+      alert("当前浏览器暂不支持语音朗读功能。");
+      stopSpeech();
       return;
     }
+    const chunks = clean.split(/(?<=[。！？；\n])/).map((s) => s.trim()).filter(Boolean);
+    if (!chunks.length) { stopSpeech(); return; }
+    const best = pickBestChineseVoice();
+    let idx = 0;
+    const playNext = () => {
+      if (speechQueueCancelled || idx >= chunks.length) {
+        stopSpeech();
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(chunks[idx++]);
+      if (best) {
+        u.voice = best;
+        u.lang = best.lang || "zh-CN";
+        u.rate = /natural|online/i.test(best.name) ? 0.98 : 0.93;
+      } else {
+        u.lang = "zh-CN";
+        u.rate = 0.93;
+      }
+      u.pitch = 1.0;
+      u.onend = () => setTimeout(playNext, 120);
+      u.onerror = () => stopSpeech();
+      window.speechSynthesis.speak(u);
+    };
+    playNext();
+  }
+
+  function speakChinese(rawText, btn) {
     if (currentTtsBtn === btn) {
       stopSpeech();
       return;
     }
     stopSpeech();
-    const clean = tpl(rawText).replace(/\[\/?p\d+\]/g, "");
-    const utter = new SpeechSynthesisUtterance(clean);
-    const best = pickBestChineseVoice();
-    if (best) {
-      utter.voice = best;
-      utter.lang = best.lang || "zh-CN";
-      utter.rate = /natural|online/i.test(best.name) ? 1.0 : 0.94;
-    } else {
-      utter.lang = "zh-CN";
-      utter.rate = 0.94;
-    }
-    utter.pitch = 1.02;
+    speechQueueCancelled = false;
     currentTtsBtn = btn;
     btn.classList.add("speaking");
     btn.textContent = "⏹ 停止";
-    utter.onend = () => stopSpeech();
-    utter.onerror = () => stopSpeech();
-    window.speechSynthesis.speak(utter);
+
+    const audioPath = lookupNeuralAudio(rawText);
+    const clean = tpl(rawText).replace(/\[\/?p\d+\]/g, "").trim();
+    if (audioPath) {
+      const audio = new Audio(audioPath);
+      currentAudioEl = audio;
+      audio.onended = () => stopSpeech();
+      audio.onerror = () => {
+        if (!speechQueueCancelled) speakViaWebSpeechChunks(clean, btn);
+      };
+      audio.play().catch(() => {
+        if (!speechQueueCancelled) speakViaWebSpeechChunks(clean, btn);
+      });
+      return;
+    }
+    speakViaWebSpeechChunks(clean, btn);
   }
 
   function formatPatternText(text, chapter) {
@@ -160,11 +260,60 @@
     return safe;
   }
 
+  // 渲染本幕生词表（带拼音与俄语释义）
+  function renderVocabBar(chId) {
+    if (!state.showVocabRu) return "";
+    const list = VOCAB_RU[chId] || [];
+    if (!list.length) return "";
+    return `
+      <div class="vocab-bar">
+        <div class="vocab-bar-title">🇷🇺 本幕生词小助手（拼音 + 俄语注释 · 新版 HSK 2025/2026 大纲标注）</div>
+        <div class="vocab-chip-grid">
+          ${list
+            .map(
+              (v) => `
+            <div class="vocab-chip">
+              <div class="vocab-chip-top">
+                <span class="vocab-word">${escapeHtml(v.w)}</span>
+                <span class="vocab-pinyin">${escapeHtml(v.p)}</span>
+              </div>
+              <div class="vocab-ru">${escapeHtml(v.ru)} <span style="opacity:0.65;font-size:11px;">· ${escapeHtml(v.t || "")}</span></div>
+            </div>
+          `
+            )
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  // 渲染长安小锦囊 + 西安↔中亚五国双向文化卡
+  function renderCultureDuo(chId) {
+    const cc = CULTURE_CARDS[chId];
+    if (!cc) return "";
+    return `
+      <div class="culture-duo">
+        <div class="culture-card xian">
+          <h5>${escapeHtml(cc.xianTipTitle)}</h5>
+          <p>${escapeHtml(cc.xianTip)}</p>
+          ${
+            cc.dialect
+              ? `<div class="dialect-pill">🗣️ 陕西话小彩蛋：<strong>${escapeHtml(cc.dialect.word)}</strong> = ${escapeHtml(cc.dialect.meaning)}</div>`
+              : ""
+          }
+        </div>
+        <div class="culture-card silkroad">
+          <h5>${escapeHtml(cc.bridgeTitle)}</h5>
+          <p>${escapeHtml(cc.bridgeText)}</p>
+        </div>
+      </div>
+    `;
+  }
+
   // ==================== 独立账号门户控制 ====================
   function showAuthGate() {
     const gate = document.getElementById("authGate");
     gate.classList.remove("hidden");
-
     const users = Object.values(AUTH.loadAllUsers());
     const quickBox = document.getElementById("quickAccountsBox");
     if (users.length > 0) {
@@ -205,8 +354,10 @@
       return;
     }
     if (session.role === "teacher") {
+      state.teacherPreviewing = false;
       state.view = "teacher";
     } else {
+      state.teacherPreviewing = false;
       state.view = "overview";
       syncStudentControls();
     }
@@ -216,28 +367,41 @@
   function syncStudentControls() {
     const stu = getStudent();
     const countrySelect = document.getElementById("countrySelect");
-    if (countrySelect && stu) countrySelect.value = stu.countryId || "kz";
+    if (countrySelect) countrySelect.value = stu?.countryId || state.previewCountryId || "kz";
     const genderBtns = document.querySelectorAll("[data-gender]");
-    const g = stu?.gender || "m";
+    const g = stu?.gender || state.previewGender || "m";
     genderBtns.forEach((b) => b.classList.toggle("active", b.dataset.gender === g));
+    const vBtn = document.getElementById("btnVocabToggle");
+    if (vBtn) {
+      vBtn.textContent = state.showVocabRu ? "🇷🇺 生词俄语: 开" : "🇷🇺 生词俄语: 关";
+      vBtn.classList.toggle("active", state.showVocabRu);
+    }
   }
 
   function updateHeaderUI() {
     const session = AUTH.getSession();
     const badgeText = document.getElementById("userBadgeText");
-    const isTeacher = session?.role === "teacher";
+    const isTeacherRole = session?.role === "teacher";
+    const showTeacherDash = isTeacherRole && !state.teacherPreviewing;
 
-    document.getElementById("countryPickerBox").classList.toggle("hidden", isTeacher);
-    document.getElementById("genderToggle").classList.toggle("hidden", isTeacher);
-    document.getElementById("progressPill").classList.toggle("hidden", isTeacher);
-    document.getElementById("btnOverview").classList.toggle("hidden", isTeacher);
-    document.getElementById("btnPatterns").classList.toggle("hidden", isTeacher);
-    document.getElementById("btnPortfolio").classList.toggle("hidden", isTeacher);
-    document.getElementById("sidebar").classList.toggle("hidden", isTeacher);
-    document.getElementById("appShell").style.gridTemplateColumns = isTeacher ? "1fr" : "";
+    const previewBtn = document.getElementById("btnTeacherPreview");
+    if (previewBtn) {
+      previewBtn.classList.toggle("hidden", !isTeacherRole);
+      previewBtn.textContent = state.teacherPreviewing ? "👩‍🏫 返回教师看板" : "👁️ 预览互动课程";
+    }
 
-    if (isTeacher) {
-      badgeText.textContent = "👩‍🏫 教师管理模式";
+    document.getElementById("countryPickerBox").classList.toggle("hidden", showTeacherDash);
+    document.getElementById("genderToggle").classList.toggle("hidden", showTeacherDash);
+    document.getElementById("btnVocabToggle").classList.toggle("hidden", showTeacherDash);
+    document.getElementById("progressPill").classList.toggle("hidden", showTeacherDash || isTeacherRole);
+    document.getElementById("btnOverview").classList.toggle("hidden", showTeacherDash);
+    document.getElementById("btnPatterns").classList.toggle("hidden", showTeacherDash);
+    document.getElementById("btnPortfolio").classList.toggle("hidden", showTeacherDash || isTeacherRole);
+    document.getElementById("sidebar").classList.toggle("hidden", showTeacherDash);
+    document.getElementById("appShell").style.gridTemplateColumns = showTeacherDash ? "1fr" : "";
+
+    if (isTeacherRole) {
+      badgeText.textContent = state.teacherPreviewing ? "👩‍🏫 教师预览模式" : "👩‍🏫 教师管理模式";
     } else {
       const stu = getStudent();
       if (stu) {
@@ -270,9 +434,7 @@
               <span class="nav-num">${isDone ? "✓" : ch.order}</span>
               <span class="nav-info">
                 <div class="nav-title">${escapeHtml(ch.title)}</div>
-                <div class="nav-meta">
-                  <span>第${ch.order}幕</span><span>·</span><span>原第${ch.origLesson}课</span>
-                </div>
+                <div class="nav-meta"><span>第${ch.order}幕</span><span>·</span><span>原第${ch.origLesson}课</span></div>
               </span>
             </button>
           `;
@@ -289,9 +451,7 @@
             <span class="nav-num">${isDone ? "✓" : ch.origLesson}</span>
             <span class="nav-info">
               <div class="nav-title">原第${ch.origLesson}课 · ${escapeHtml(ch.title)}</div>
-              <div class="nav-meta">
-                <span>故事第${ch.order}幕</span><span>·</span><span>${escapeHtml(ch.taskType)}</span>
-              </div>
+              <div class="nav-meta"><span>故事第${ch.order}幕</span><span>·</span><span>${escapeHtml(ch.taskType)}</span></div>
             </span>
           </button>
         `;
@@ -312,15 +472,18 @@
       showAuthGate();
       return;
     }
+    const isTeacherRole = session.role === "teacher";
+    const showTeacherDash = isTeacherRole && !state.teacherPreviewing;
+
     updateHeaderUI();
-    if (session.role !== "teacher") {
+    if (!showTeacherDash) {
       renderSidebar();
       setTopNavActive();
       syncStudentControls();
     }
 
     const stage = document.getElementById("mainStage");
-    if (session.role === "teacher" || state.view === "teacher") {
+    if (showTeacherDash || (state.view === "teacher" && isTeacherRole)) {
       renderTeacherDashboard(stage);
     } else if (state.view === "overview") {
       renderOverview(stage);
@@ -330,6 +493,22 @@
       renderPatternsPage(stage);
     } else if (state.view === "portfolio") {
       renderPortfolioPage(stage);
+    }
+
+    if (isTeacherRole && state.teacherPreviewing) {
+      const banner = document.createElement("div");
+      banner.className = "teacher-preview-banner";
+      banner.innerHTML = `
+        <span>👁️ 您当前处于<strong>教师预览互动课程模式</strong>（可完整体验全部 14 幕、朗读、练习与写作台，不会写入学生记录）</span>
+        <button class="btn-primary" style="padding:6px 14px;font-size:13px;" id="bannerBackTeacher">👩‍🏫 返回教师看板</button>
+      `;
+      stage.prepend(banner);
+      document.getElementById("bannerBackTeacher").addEventListener("click", () => {
+        stopSpeech();
+        state.teacherPreviewing = false;
+        state.view = "teacher";
+        renderMain();
+      });
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -382,10 +561,10 @@
 
     stage.innerHTML = `
       <section class="hero-banner" style="background:linear-gradient(125deg, rgba(35,20,16,0.82), rgba(126,32,33,0.72)), url('assets/scenes/ch14.jpg') center/cover no-repeat;">
-        <span class="hero-tag">欢迎回来，${escapeHtml(stu?.name || "同学")}（${escapeHtml(getCountry().name)}）· 个人学习记录自动留痕</span>
+        <span class="hero-tag">欢迎回来，${escapeHtml(stu?.name || "同学")}（${escapeHtml(getCountry().name)}）· 🇷🇺 生词俄语注释已开启</span>
         <h2>丝路长安 · 开启你的西安实景写作之旅</h2>
         <p>
-          漫步曲江校园、永宁门城墙、碑林古碑、钟楼盘道与洒金桥烟火面馆——在 14 个西安实景与中亚丝路交际场景中，边品尝陕西油泼面与中亚手抓饭，边掌握全册核心句型与方格稿纸写作！
+          和来自中亚五国的同学（哈萨克斯坦、乌兹别克斯坦、吉尔吉斯斯坦、塔吉克斯坦、土库曼斯坦）一起漫步曲江、永宁门、碑林、钟楼和明城墙——双向分享西安与家乡文化，轻松掌握核心句型、流水句和篇章写作！
         </p>
         <div class="hero-cta-row">
           <button class="btn-gold" data-open-chapter="${nextChapter.id}">
@@ -420,10 +599,10 @@
     const nextCh = idx < CHAPTERS.length - 1 ? CHAPTERS[idx + 1] : null;
 
     const tabs = [
-      { key: "scene", label: "① 实景剧场" },
+      { key: "scene", label: "① 实景与文化" },
       { key: "patterns", label: "② 句型工坊" },
-      { key: "practice", label: "③ 趣味闯关" },
-      { key: "model", label: "④ 思路与范文" },
+      { key: "practice", label: "③ 闯关与流水句" },
+      { key: "model", label: "④ 篇章与范文" },
       { key: "write", label: "⑤ 方格稿纸写作" }
     ];
 
@@ -494,7 +673,7 @@
     if (state.currentStep === "write") renderStepWrite(contentEl, ch);
   }
 
-  // ① 实景剧场 + 丝路实物图鉴卡
+  // ① 实景剧场 + 俄语生词 + 双向文化卡 + 实物图鉴
   function renderStepScene(container, ch) {
     const stu = getStudent();
     const lines = ch.dialogue || [];
@@ -503,7 +682,7 @@
     const isLast = state.dialogueIdx === lines.length - 1;
 
     const scene = VISUALS.SCENES[ch.id] || { sky: "linear-gradient(180deg, #5da9e9, #f8e5c8)", label: ch.location, svg: "" };
-    const gender = stu?.gender || "m";
+    const gender = stu?.gender || state.previewGender || "m";
     const curSpeakerKey = VISUALS.getCharacterKey(curLine.speaker, curLine.side, gender);
     let npcKey = "zhang";
     if (curLine.side === "npc") {
@@ -525,7 +704,10 @@
     const rightChar = VISUALS.CHARACTERS[npcKey] || VISUALS.CHARACTERS.zhang || { svg: "", color: "#2b6756" };
     const speakerColor = curLine.side === "me" ? leftChar.color : rightChar.color;
 
-    // 关联的实物图鉴
+    // 打乱剧场互动选择顺序
+    const scOrder = getShuffledOrder(`sc_${ch.id}`, ch.sceneChoice.options.length);
+
+    // 关联实物图鉴（含俄语说明）
     const itemIds = CHAPTER_ITEMS[ch.id] || [];
     const itemCardsHtml = itemIds.length
       ? `
@@ -543,6 +725,7 @@
                       <span class="badge-outline" style="font-size:11px;padding:1px 7px;">${escapeHtml(it.tag)}</span>
                       <h5 style="margin-top:4px;">${escapeHtml(it.name)}</h5>
                       <p>${escapeHtml(it.desc)}</p>
+                      ${state.showVocabRu && it.descRu ? `<p style="font-size:11.5px;color:#3f5872;margin-top:3px;">🇷🇺 ${escapeHtml(it.descRu)}</p>` : ""}
                     </div>
                   </div>
                 `;
@@ -556,7 +739,7 @@
     container.innerHTML = `
       <div class="panel-card">
         <h3 class="panel-title">🎭 西安实景交际剧场（点击“下一句”推进对话）</h3>
-        <p class="panel-sub">背景：${escapeHtml(tpl(ch.sceneContext))} 点击台词中<span style="background:#fde6b8;padding:1px 5px;border-radius:4px;font-weight:600;">高亮的核心句型</span>可弹出语法微卡片。</p>
+        <p class="panel-sub">背景：${escapeHtml(tpl(ch.sceneContext))} 点击台词中<span style="background:#fde6b8;padding:1px 5px;border-radius:4px;font-weight:600;">高亮的核心句型</span>可看解释。</p>
 
         <div class="vn-stage" style="background:${scene.sky};">
           <div class="vn-backdrop">
@@ -594,13 +777,15 @@
                 ${
                   !isLast
                     ? `<button class="btn-primary" style="padding:7px 16px;font-size:13.5px;" id="btnNextLine">下一句 ▶</button>`
-                    : `<span style="font-size:13px;color:var(--jade);font-weight:700;">✓ 对话结束，请完成下方互动选择 ↓</span>`
+                    : `<span style="font-size:13px;color:var(--jade);font-weight:700;">✓ 对话结束，请完成下方回应选择 ↓</span>`
                 }
               </div>
             </div>
           </div>
         </div>
 
+        ${renderVocabBar(ch.id)}
+        ${renderCultureDuo(ch.id)}
         ${itemCardsHtml}
 
         ${
@@ -626,9 +811,14 @@
         }
 
         <div class="choice-box ${isLast || state.showFullTranscript ? "" : "hidden"}" id="sceneChoiceBox">
-          <div class="choice-prompt">💬 轮到你回应了：${escapeHtml(tpl(ch.sceneChoice.prompt))}</div>
+          <div class="choice-prompt">💬 轮到你回答了（选项已随机排序）：${escapeHtml(tpl(ch.sceneChoice.prompt))}</div>
           <div class="choice-list">
-            ${ch.sceneChoice.options.map((opt, i) => `<button class="choice-btn" data-cidx="${i}">${escapeHtml(tpl(opt.text))}</button>`).join("")}
+            ${scOrder
+              .map((origIdx) => {
+                const opt = ch.sceneChoice.options[origIdx];
+                return `<button class="choice-btn" data-cidx="${origIdx}">${escapeHtml(tpl(opt.text))}</button>`;
+              })
+              .join("")}
           </div>
           <div class="choice-feedback hidden" id="sceneChoiceFeedback"></div>
         </div>
@@ -659,11 +849,10 @@
         const opt = ch.sceneChoice.options[cIdx];
         fbEl.textContent = "💡 老师点评：" + tpl(opt.feedback);
         fbEl.classList.remove("hidden");
-
         AUTH.updateCurrentStudent((u) => {
           u.sceneChoices = u.sceneChoices || {};
           u.sceneChoices[ch.id] = cIdx;
-          AUTH.appendLog(u, `完成第${ch.order}幕剧场情境应对选择`);
+          AUTH.appendLog(u, `完成第${ch.order}幕剧场回应选择`);
         });
       });
     });
@@ -674,7 +863,7 @@
     });
   }
 
-  // ② 句型工坊（留痕记录造句热身）
+  // ② 句型工坊（更严格防刷校验）
   function renderStepPatterns(container, ch) {
     const stu = getStudent();
     const savedTries = stu?.patternTries?.[ch.id] || {};
@@ -682,11 +871,12 @@
     container.innerHTML = `
       <div class="panel-card">
         <h3 class="panel-title">🧱 核心句型工坊（共 ${ch.patterns.length} 个）</h3>
-        <p class="panel-sub">先看<strong>红色核心积木</strong>掌握句型骨架，再对照<strong>高亮例句</strong>模仿造句（所有热身造句都会自动留痕记录）。</p>
+        <p class="panel-sub">先看<strong>红色核心积木</strong>记住骨架，再看<strong>高亮例句</strong>。每个句型试着自己写一句完整的话（不能只重复关键词哦）！</p>
         <div class="pattern-grid">
           ${ch.patterns
             .map((p, i) => {
               const prevTry = savedTries[i] || { text: "", passed: false };
+              const check = prevTry.text ? validateQuickTrySentence(prevTry.text, p) : { passed: false, hint: "待练习" };
               return `
                 <div class="pattern-card">
                   <div class="pattern-head">
@@ -712,8 +902,8 @@
                   </div>
                   ${p.warn ? `<div class="pattern-warn">⚠️ <strong>易错提醒：</strong>${escapeHtml(p.warn)}</div>` : ""}
                   <div class="quick-try-row">
-                    <input type="text" class="quick-try-input" data-try-idx="${i}" value="${escapeHtml(prevTry.text)}" placeholder="⚡ 试着用“${escapeHtml(p.name)}”造一句热身（如：${escapeHtml(p.insertText)}）" />
-                    <span class="quick-try-badge ${prevTry.passed ? "ok" : ""}" id="try-badge-${i}">${prevTry.passed ? "✓ 句型用对了！" : "待练习"}</span>
+                    <input type="text" class="quick-try-input" data-try-idx="${i}" value="${escapeHtml(prevTry.text)}" placeholder="⚡ 试着用“${escapeHtml(p.name)}”造一句（如：${escapeHtml(p.insertText)}）" />
+                    <span class="quick-try-badge ${check.passed ? "ok" : ""}" id="try-badge-${i}">${escapeHtml(check.hint)}</span>
                   </div>
                 </div>
               `;
@@ -721,7 +911,7 @@
             .join("")}
         </div>
         <div style="margin-top:20px;text-align:right;">
-          <button class="btn-primary" id="btnNextToPractice">下一步：开始趣味闯关练习 →</button>
+          <button class="btn-primary" id="btnNextToPractice">下一步：开始闯关与流水句练习 →</button>
         </div>
       </div>
     `;
@@ -732,24 +922,19 @@
         const p = ch.patterns[idx];
         const badge = document.getElementById(`try-badge-${idx}`);
         const val = inp.value.trim();
-        let hit = false;
-        try { hit = new RegExp(p.detectRegex).test(val); } catch (e) {}
-        const passed = hit && val.length >= 6;
         if (!val) {
           badge.className = "quick-try-badge";
           badge.textContent = "待练习";
-        } else if (passed) {
-          badge.className = "quick-try-badge ok";
-          badge.textContent = "✓ 句型用对了！";
         } else {
-          badge.className = "quick-try-badge";
-          badge.textContent = "再完善一下…";
+          const check = validateQuickTrySentence(val, p);
+          badge.className = `quick-try-badge ${check.passed ? "ok" : ""}`;
+          badge.textContent = check.hint;
+          AUTH.updateCurrentStudent((u) => {
+            u.patternTries = u.patternTries || {};
+            u.patternTries[ch.id] = u.patternTries[ch.id] || {};
+            u.patternTries[ch.id][idx] = { text: val, passed: check.passed };
+          });
         }
-        AUTH.updateCurrentStudent((u) => {
-          u.patternTries = u.patternTries || {};
-          u.patternTries[ch.id] = u.patternTries[ch.id] || {};
-          u.patternTries[ch.id][idx] = { text: val, passed };
-        });
       });
     });
 
@@ -759,28 +944,49 @@
     });
   }
 
-  // ③ 趣味闯关（每道题自动留痕正确率与作答次数）
+  // ③ 闯关练习（随机打乱选项 + 交互标点填空 + 原课件招牌流水句）
   function renderStepPractice(container, ch) {
     let specialHtml = "";
     if (ch.specialLab && ch.specialLab.type === "punctuation") {
+      const ip = ch.specialLab.interactivePunct;
       specialHtml = `
         <div class="special-lab">
           <h4 style="font-family:var(--font-serif);font-size:17px;margin-bottom:6px;">${escapeHtml(ch.specialLab.title)}</h4>
-          <p style="font-size:13.5px;color:var(--ink-secondary);">无标点原句：<strong>${escapeHtml(ch.specialLab.raw)}</strong>（点击下方按钮切换不同断句方式！）</p>
+          <p style="font-size:13.5px;color:var(--ink-secondary);">无标点原句：<strong>${escapeHtml(ch.specialLab.raw)}</strong>（点击按钮切换不同读法！）</p>
           <div class="punct-toggle-row">
             ${ch.specialLab.modes.map((m, idx) => `<button class="btn-secondary punct-mode-btn" data-midx="${idx}">${escapeHtml(m.label)}</button>`).join("")}
           </div>
           <div class="punct-result" id="punctResult">
             <div><strong>${escapeHtml(ch.specialLab.modes[0].punctuated)}</strong></div>
-            <div style="font-size:14px;font-family:var(--font-sans);color:var(--ink-secondary);margin-top:6px;">含义：${escapeHtml(ch.specialLab.modes[0].meaning)}</div>
+            <div style="font-size:14px;font-family:var(--font-sans);color:var(--ink-secondary);margin-top:6px;">意思：${escapeHtml(ch.specialLab.modes[0].meaning)}</div>
           </div>
+          ${
+            ip
+              ? `
+            <div class="punct-quiz-box">
+              <strong style="font-size:14px;">${escapeHtml(ip.title)}</strong>
+              <div class="punct-sentence-line">
+                ${ip.tokens
+                  .map((tk) =>
+                    typeof tk === "string"
+                      ? escapeHtml(tk)
+                      : `<select class="punct-select" data-pq-id="${tk.id}"><option value="">?</option>${tk.options.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("")}</select>`
+                  )
+                  .join("")}
+              </div>
+              <button class="btn-primary" id="btnCheckPunctQuiz" style="padding:7px 14px;font-size:13px;">检查标点</button>
+              <div class="ex-feedback" id="punctQuizFb"></div>
+            </div>
+          `
+              : ""
+          }
         </div>
       `;
     } else if (ch.specialLab && ch.specialLab.type === "chart") {
       specialHtml = `
         <div class="special-lab">
           <h4 style="font-family:var(--font-serif);font-size:17px;margin-bottom:6px;">${escapeHtml(ch.specialLab.title)}</h4>
-          <p style="font-size:13.5px;color:var(--ink-secondary);">观察下方数据图表，用“分别占”“占”“前者……，后者……”进行描述：</p>
+          <p style="font-size:13.5px;color:var(--ink-secondary);">看看图上的比例，试着用“分别占”“占”“前者……，后者……”说一说：</p>
           <div class="chart-bars">
             ${ch.specialLab.items
               .map(
@@ -806,9 +1012,10 @@
       .map((ex, idx) => {
         const rec = chPrac[idx];
         const statusPill = rec
-          ? `<span style="font-size:12px;font-weight:700;color:${rec.correct ? "var(--jade)" : "var(--cinnabar)"};">${rec.correct ? "✓ 已答对" : "○ 曾答错"}（作答 ${rec.attempts || 1} 次）</span>`
+          ? `<span style="font-size:12px;font-weight:700;color:${rec.correct ? "var(--jade)" : "var(--cinnabar)"};">${rec.correct ? "✓ 已答对" : "○ 再试试"}（已练 ${rec.attempts || 1} 次）</span>`
           : "";
         if (ex.type === "choice") {
+          const order = getShuffledOrder(`ex_${ch.id}_${idx}`, ex.options.length);
           const qHtml = escapeHtml(ex.question).replace(/_____/g, `<span class="blank-slot" id="blank-${idx}">&nbsp;&nbsp;&nbsp;&nbsp;</span>`);
           return `
             <div class="exercise-item">
@@ -818,7 +1025,12 @@
               </div>
               <div class="ex-question">${qHtml}</div>
               <div class="option-grid">
-                ${ex.options.map((opt, oIdx) => `<button class="opt-btn" data-choice-ex="${idx}" data-choice-opt="${oIdx}">${String.fromCharCode(65 + oIdx)}. ${escapeHtml(opt)}</button>`).join("")}
+                ${order
+                  .map(
+                    (origIdx, displayPos) =>
+                      `<button class="opt-btn" data-choice-ex="${idx}" data-choice-opt="${origIdx}">${String.fromCharCode(65 + displayPos)}. ${escapeHtml(ex.options[origIdx])}</button>`
+                  )
+                  .join("")}
               </div>
               <div class="ex-feedback" id="ex-fb-${idx}"></div>
             </div>
@@ -840,7 +1052,7 @@
               <div class="ex-actions">
                 <button class="btn-primary" data-check-reorder="${idx}">检查语序</button>
                 <button class="btn-secondary" data-reset-reorder="${idx}">重新排列</button>
-                <button class="btn-ghost" data-hint-reorder="${idx}">查看参考答案</button>
+                <button class="btn-ghost" data-hint-reorder="${idx}">看参考答案</button>
               </div>
               <div class="ex-feedback" id="ex-fb-${idx}"></div>
             </div>
@@ -850,28 +1062,57 @@
       })
       .join("");
 
+    // 原课件招牌：流水句练习
+    const fd = FLOWING_DRILLS[ch.id];
+    let flowingHtml = "";
+    if (fd) {
+      const fOrder = getShuffledOrder(`flow_${ch.id}`, fd.options.length);
+      flowingHtml = `
+        <div class="exercise-item" style="background:#f9f5ee;border-color:#d8c4a4;">
+          <div class="ex-header">
+            <span class="ex-tag" style="background:#f7e6c4;color:#7a4e0b;">🌊 写作特色 · 流水句小练习</span>
+          </div>
+          <div class="ex-question" style="font-weight:500;">
+            下面几个小句子太碎了，读起来不够流畅：<br/>
+            <strong style="color:var(--cinnabar);">“${escapeHtml(fd.choppy)}”</strong><br/>
+            <span style="font-size:13.5px;color:var(--ink-secondary);">选出最像中国人的“流水句”改写：</span>
+          </div>
+          <div class="option-grid" style="grid-template-columns:1fr;">
+            ${fOrder
+              .map(
+                (origIdx, pos) =>
+                  `<button class="opt-btn" data-flow-opt="${origIdx}">${String.fromCharCode(65 + pos)}. ${escapeHtml(fd.options[origIdx])}</button>`
+              )
+              .join("")}
+          </div>
+          <div class="ex-feedback" id="flowFb"></div>
+        </div>
+      `;
+    }
+
     container.innerHTML = `
       <div class="panel-card">
-        <h3 class="panel-title">🎯 趣味闯关练习（答题结果自动记入学习档案）</h3>
-        <p class="panel-sub">结合西安与丝路生活情境，巩固本课核心句型与汉语语序。</p>
+        <h3 class="panel-title">🎯 趣味闯关与流水句练习（选项已随机排序）</h3>
+        <p class="panel-sub">答题结果会自动记入学习档案。做完别忘了练一练下面本课特色的“流水句”！</p>
         ${specialHtml}
         ${exHtml}
+        ${flowingHtml}
         <div style="margin-top:16px;text-align:right;">
-          <button class="btn-primary" id="btnNextToModel">下一步：看写作思路与西安范文 →</button>
+          <button class="btn-primary" id="btnNextToModel">下一步：做篇章拼图、看范文 →</button>
         </div>
       </div>
     `;
 
-    function savePracticeTrace(exIdx, correct, tag) {
+    function savePracticeTrace(exKey, correct, tag) {
       AUTH.updateCurrentStudent((u) => {
         u.practiceRecords = u.practiceRecords || {};
         u.practiceRecords[ch.id] = u.practiceRecords[ch.id] || {};
-        const prev = u.practiceRecords[ch.id][exIdx] || { attempts: 0, correct: false };
-        u.practiceRecords[ch.id][exIdx] = {
+        const prev = u.practiceRecords[ch.id][exKey] || { attempts: 0, correct: false };
+        u.practiceRecords[ch.id][exKey] = {
           attempts: prev.attempts + 1,
           correct: prev.correct || correct
         };
-        AUTH.appendLog(u, `在第${ch.order}幕完成“${tag}”练习（${correct ? "答对" : "待巩固"}）`);
+        AUTH.appendLog(u, `在第${ch.order}幕完成“${tag}”（${correct ? "答对" : "待巩固"}）`);
       });
     }
 
@@ -881,28 +1122,60 @@
           const m = ch.specialLab.modes[Number(btn.dataset.midx)];
           document.getElementById("punctResult").innerHTML = `
             <div><strong>${escapeHtml(m.punctuated)}</strong></div>
-            <div style="font-size:14px;font-family:var(--font-sans);color:var(--ink-secondary);margin-top:6px;">含义：${escapeHtml(m.meaning)}</div>
+            <div style="font-size:14px;font-family:var(--font-sans);color:var(--ink-secondary);margin-top:6px;">意思：${escapeHtml(m.meaning)}</div>
           `;
         });
       });
+      const checkPunctBtn = document.getElementById("btnCheckPunctQuiz");
+      if (checkPunctBtn) {
+        checkPunctBtn.addEventListener("click", () => {
+          const ip = ch.specialLab.interactivePunct;
+          let allOk = true;
+          ip.tokens.forEach((tk) => {
+            if (typeof tk === "object") {
+              const sel = container.querySelector(`[data-pq-id="${tk.id}"]`);
+              if (!sel || sel.value !== tk.ans) allOk = false;
+            }
+          });
+          const fb = document.getElementById("punctQuizFb");
+          fb.className = `ex-feedback show ${allOk ? "ok" : "err"}`;
+          fb.innerHTML = allOk ? `✅ 全部标点都加对了！${escapeHtml(ip.explain)}` : `❌ 还有标点不对哦，再检查一下：${escapeHtml(ip.explain)}`;
+          savePracticeTrace("punct", allOk, "动手加标点");
+        });
+      }
     }
 
     container.querySelectorAll("[data-choice-ex]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const exIdx = Number(btn.dataset.choiceEx);
-        const optIdx = Number(btn.dataset.choiceOpt);
+        const origOptIdx = Number(btn.dataset.choiceOpt);
         const ex = ch.exercises[exIdx];
         container.querySelectorAll(`[data-choice-ex="${exIdx}"]`).forEach((b) => b.classList.remove("correct", "wrong"));
         const fb = document.getElementById(`ex-fb-${exIdx}`);
         const blank = document.getElementById(`blank-${exIdx}`);
-        if (blank) blank.textContent = ex.options[optIdx];
-        const ok = optIdx === ex.answer;
+        if (blank) blank.textContent = ex.options[origOptIdx];
+        const ok = origOptIdx === ex.answer;
         btn.classList.add(ok ? "correct" : "wrong");
         fb.className = `ex-feedback show ${ok ? "ok" : "err"}`;
         fb.innerHTML = `${ok ? "✅ 回答正确！" : "❌ 再想想哦！"}${escapeHtml(ex.explanation)}`;
         savePracticeTrace(exIdx, ok, ex.tag);
       });
     });
+
+    if (fd) {
+      container.querySelectorAll("[data-flow-opt]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const origIdx = Number(btn.dataset.flowOpt);
+          container.querySelectorAll("[data-flow-opt]").forEach((b) => b.classList.remove("correct", "wrong"));
+          const ok = origIdx === fd.answer;
+          btn.classList.add(ok ? "correct" : "wrong");
+          const fb = document.getElementById("flowFb");
+          fb.className = `ex-feedback show ${ok ? "ok" : "err"}`;
+          fb.innerHTML = `${ok ? "🌊 太棒了，这就是最自然的流水句！" : "❌ 再比较一下哪一句更自然、重复词最少。"}${escapeHtml(fd.explain)}`;
+          savePracticeTrace("flow", ok, "流水句练习");
+        });
+      });
+    }
 
     const reorderState = {};
     ch.exercises.forEach((ex, exIdx) => {
@@ -937,15 +1210,17 @@
       container.querySelector(`[data-hint-reorder="${exIdx}"]`).addEventListener("click", () => {
         const fb = document.getElementById(`ex-fb-${exIdx}`);
         fb.className = "ex-feedback show ok";
-        fb.innerHTML = `💡 参考语序：<strong>${escapeHtml(ex.answer)}</strong><br/>解析：${escapeHtml(ex.explanation)}`;
+        fb.innerHTML = `💡 参考答案：${escapeHtml(ex.explanation)}`;
       });
       container.querySelector(`[data-check-reorder="${exIdx}"]`).addEventListener("click", () => {
         const userSentence = reorderState[exIdx].map((wIdx) => ex.words[wIdx]).join("");
-        const ok = userSentence === ex.answer;
+        const cleanAns = ex.answer.replace(/[，。！？；：、“”‘’\s]/g, "");
+        const cleanUser = userSentence.replace(/[，。！？；：、“”‘’\s]/g, "");
+        const ok = cleanUser === cleanAns;
         const fb = document.getElementById(`ex-fb-${exIdx}`);
         fb.className = `ex-feedback show ${ok ? "ok" : "err"}`;
         fb.innerHTML = ok
-          ? `🎉 太棒了，语序完全正确！${escapeHtml(ex.explanation)}`
+          ? `🎉 语序完全正确！${escapeHtml(ex.explanation)}`
           : `❌ 语序还差一点点，当前拼出：“${escapeHtml(userSentence || "（空）")}”。`;
         savePracticeTrace(exIdx, ok, ex.tag);
       });
@@ -957,15 +1232,67 @@
     });
   }
 
-  // ④ 写作思路与范文
+  // ④ 篇章拼图 + 半成品填空 + 西安示范范文
   function renderStepModel(container, ch) {
+    const po = PARA_ORDERS[ch.id];
+    const gc = GUIDED_CLOZES[ch.id];
+    const poOrder = po ? getShuffledOrder(`po_${ch.id}`, po.segments.length) : [];
+
     container.innerHTML = `
       <div class="panel-card">
         <h3 class="panel-title">🧭 写作思路流程图</h3>
-        <p class="panel-sub">遵循原教材的谋篇布局思路，让你的文章层次分明、自然流畅：</p>
+        <p class="panel-sub">先看清一篇文章怎么分段，再完成下面的“篇章拼图”和“半成品填空”热身！</p>
         <div class="flow-steps">
           ${ch.structureFlow.map((step, i) => `${i > 0 ? `<span class="flow-arrow">→</span>` : ""}<div class="flow-node">${i + 1}. ${escapeHtml(step)}</div>`).join("")}
         </div>
+
+        ${
+          po
+            ? `
+          <div class="scaffold-box">
+            <h4 style="font-family:var(--font-serif);font-size:17px;margin-bottom:4px;">🧩 篇章拼图：给 4 个段落排顺序</h4>
+            <p style="font-size:13.5px;color:var(--ink-secondary);">${escapeHtml(po.prompt)}</p>
+            <div class="reorder-answer-zone" id="paraOrderZone" style="flex-direction:column;align-items:stretch;">
+              <span style="color:var(--ink-muted);font-size:13px;">点击下方段落卡片，按顺序排成一篇完整文章……</span>
+            </div>
+            <div class="para-slot-row" id="paraOrderBank">
+              ${poOrder
+                .map((origIdx) => {
+                  const seg = po.segments[origIdx];
+                  return `<button class="para-card-btn" data-para-id="${seg.id}">${escapeHtml(seg.text)}</button>`;
+                })
+                .join("")}
+            </div>
+            <div class="ex-actions">
+              <button class="btn-primary" id="btnCheckPara">检查段落顺序</button>
+              <button class="btn-secondary" id="btnResetPara">重排</button>
+            </div>
+            <div class="ex-feedback" id="paraFb"></div>
+          </div>
+        `
+            : ""
+        }
+
+        ${
+          gc
+            ? `
+          <div class="scaffold-box">
+            <h4 style="font-family:var(--font-serif);font-size:17px;margin-bottom:4px;">✏️ ${escapeHtml(gc.title)}</h4>
+            <p style="font-size:13px;color:var(--ink-muted);">从下拉框里选出合适的词，先填完一篇短文，再去写自己的作文就不难啦！</p>
+            <div class="cloze-body">
+              ${escapeHtml(gc.template).replace(/\{(\d+)\}/g, (_, idx) => {
+                const i = Number(idx);
+                const opts = getShuffledOrder(`gc_${ch.id}_${i}`, gc.wordBank.length);
+                return `<select class="cloze-select" data-cloze-idx="${i}"><option value="">___</option>${opts.map((wIdx) => `<option value="${escapeHtml(gc.wordBank[wIdx])}">${escapeHtml(gc.wordBank[wIdx])}</option>`).join("")}</select>`;
+              })}
+            </div>
+            <button class="btn-primary" id="btnCheckCloze" style="padding:8px 16px;font-size:13.5px;">检查填空</button>
+            <div class="ex-feedback" id="clozeFb"></div>
+          </div>
+        `
+            : ""
+        }
+
         <div class="model-toolbar">
           <h3 class="panel-title" style="margin:0;">📖 西安情境示范短文</h3>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -977,19 +1304,81 @@
           <h4>${escapeHtml(ch.modelEssay.title)}</h4>
           ${ch.modelEssay.paragraphs.map((p) => `<p>${formatPatternText(p, ch)}</p>`).join("")}
         </article>
+        ${renderVocabBar(ch.id)}
+
         <div style="margin-top:20px;text-align:right;">
           <button class="btn-primary" id="btnNextToWrite">下一步：进入方格稿纸实战写作 →</button>
         </div>
       </div>
     `;
+
+    // 段落排序逻辑
+    if (po) {
+      let picked = [];
+      const renderParaZone = () => {
+        const zone = document.getElementById("paraOrderZone");
+        container.querySelectorAll("[data-para-id]").forEach((btn) => {
+          btn.classList.toggle("selected", picked.includes(btn.dataset.paraId));
+        });
+        if (!picked.length) {
+          zone.innerHTML = `<span style="color:var(--ink-muted);font-size:13px;">点击下方段落卡片，按顺序排成一篇完整文章……</span>`;
+        } else {
+          zone.innerHTML = picked
+            .map((pid, idx) => {
+              const seg = po.segments.find((s) => s.id === pid);
+              return `<button class="para-card-btn in-order" data-para-rm="${idx}"><strong>第 ${idx + 1} 段：</strong>${escapeHtml(seg.text)}</button>`;
+            })
+            .join("");
+          zone.querySelectorAll("[data-para-rm]").forEach((b) => {
+            b.addEventListener("click", () => { picked.splice(Number(b.dataset.paraRm), 1); renderParaZone(); });
+          });
+        }
+      };
+      container.querySelectorAll("[data-para-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (!picked.includes(btn.dataset.paraId)) { picked.push(btn.dataset.paraId); renderParaZone(); }
+        });
+      });
+      document.getElementById("btnResetPara").addEventListener("click", () => {
+        picked = [];
+        document.getElementById("paraFb").className = "ex-feedback";
+        renderParaZone();
+      });
+      document.getElementById("btnCheckPara").addEventListener("click", () => {
+        const ok = picked.join("") === po.answer.join("");
+        const fb = document.getElementById("paraFb");
+        fb.className = `ex-feedback show ${ok ? "ok" : "err"}`;
+        fb.innerHTML = ok ? `🎉 段落顺序完全正确！${escapeHtml(po.explain)}` : `❌ 顺序还不太对哦，再想想先写什么再写什么：${escapeHtml(po.explain)}`;
+      });
+    }
+
+    // 半成品填空逻辑
+    if (gc) {
+      document.getElementById("btnCheckCloze").addEventListener("click", () => {
+        let okCount = 0;
+        gc.answers.forEach((ans, i) => {
+          const sel = container.querySelector(`[data-cloze-idx="${i}"]`);
+          if (sel && sel.value === ans) okCount++;
+        });
+        const allOk = okCount === gc.answers.length;
+        const fb = document.getElementById("clozeFb");
+        fb.className = `ex-feedback show ${allOk ? "ok" : "err"}`;
+        fb.innerHTML = allOk
+          ? `✅ 全对！（${okCount}/${gc.answers.length}）现在你可以照着这个感觉写自己的作文啦！`
+          : `答对了 ${okCount}/${gc.answers.length} 个空，再检查一下空格里的词语搭配吧！`;
+      });
+    }
+
     document.getElementById("btnToggleModelHL").addEventListener("click", () => { state.modelHighlight = !state.modelHighlight; renderStepModel(container, ch); });
     document.getElementById("btnNextToWrite").addEventListener("click", () => { state.currentStep = "write"; renderMain(); });
   }
 
-  // ⑤ 方格稿纸写作台（按学号独立留痕）
+  // ⑤ 方格稿纸写作台（含实用词库、自查清单与教师评语展示）
   function renderStepWrite(container, ch) {
     const stu = getStudent();
     const savedEssay = stu?.essays?.[ch.id] || { title: ch.writingTask.defaultTitle, body: "" };
+    const teacherFb = stu?.teacherFeedback?.[ch.id] || null;
+    const bank = WORD_BANKS[ch.id] || [];
 
     container.innerHTML = `
       <div class="panel-card">
@@ -997,12 +1386,34 @@
         <div class="writing-prompt-box">
           <strong>本幕写作任务：</strong>${escapeHtml(ch.writingTask.prompt)}
           <div style="font-size:12.5px;color:var(--ink-secondary);margin-top:6px;">
-            📏 稿纸规范提醒：① 题目写在第一行中间；② 姓名写在题目右下角；③ 每段开头空两格。
+            📏 稿纸规范：① 题目写在第一行中间；② 姓名写在题目右下角；③ 每段开头空两格。
           </div>
         </div>
 
+        ${
+          teacherFb
+            ? `
+          <div class="teacher-fb-box" style="margin-bottom:14px;">
+            <strong style="color:#8c5c12;">👩‍🏫 老师批改评语（${"⭐".repeat(teacherFb.stars || 0)}）</strong>
+            <div style="font-size:14px;margin-top:4px;">${escapeHtml(teacherFb.comment || "写得不错，继续加油！")}</div>
+            <div style="font-size:11.5px;color:var(--ink-muted);margin-top:4px;">批改时间：${escapeHtml(teacherFb.updatedAt || "")}</div>
+          </div>
+        `
+            : ""
+        }
+
         <div class="studio-grid">
           <div>
+            ${
+              bank.length
+                ? `
+              <div style="font-size:12.5px;color:var(--ink-secondary);margin-bottom:6px;font-weight:600;">💡 本课实用词库（点击直接插入到作文里）：</div>
+              <div class="word-bank-row">
+                ${bank.map((w) => `<button class="word-bank-chip" data-insert-word="${escapeHtml(w)}">+ ${escapeHtml(w)}</button>`).join("")}
+              </div>
+            `
+                : ""
+            }
             <div class="writing-meta-inputs">
               <input type="text" class="text-input" id="essayTitleInput" placeholder="输入你的作文题目" value="${escapeHtml(savedEssay.title)}" />
               <input type="text" class="text-input" id="essayAuthorInput" placeholder="作者姓名" value="${escapeHtml(stu?.name || "")}" />
@@ -1026,8 +1437,9 @@
                 <span style="font-size:12.5px;color:var(--ink-muted);"> / 建议 ${ch.writingTask.minChars}+ 字</span>
               </div>
             </div>
-            <div style="font-size:13px;font-weight:700;margin-bottom:10px;">核心句型实时检测器</div>
+            <div style="font-size:13px;font-weight:700;margin-bottom:10px;">核心句型实时检测</div>
             <div id="patternChecklist"></div>
+            <div class="selfcheck-list" id="selfCheckList"></div>
           </aside>
         </div>
       </div>
@@ -1038,7 +1450,20 @@
     const bodyInput = document.getElementById("essayBodyInput");
     const charCountEl = document.getElementById("charCount");
     const checklistEl = document.getElementById("patternChecklist");
+    const selfCheckEl = document.getElementById("selfCheckList");
     const gaozhiContainer = document.getElementById("gaozhiContainer");
+
+    function insertAtCursor(str) {
+      const start = bodyInput.selectionStart || bodyInput.value.length;
+      const end = bodyInput.selectionEnd || bodyInput.value.length;
+      bodyInput.value = bodyInput.value.slice(0, start) + str + bodyInput.value.slice(end);
+      bodyInput.focus();
+      updateWritingStats(true);
+    }
+
+    container.querySelectorAll("[data-insert-word]").forEach((btn) => {
+      btn.addEventListener("click", () => insertAtCursor(btn.dataset.insertWord));
+    });
 
     function updateWritingStats(shouldPersist) {
       const text = bodyInput.value;
@@ -1061,15 +1486,21 @@
         .join("");
 
       checklistEl.querySelectorAll("[data-insert-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const p = ch.patterns[Number(btn.dataset.insertIdx)];
-          const start = bodyInput.selectionStart || bodyInput.value.length;
-          const end = bodyInput.selectionEnd || bodyInput.value.length;
-          bodyInput.value = bodyInput.value.slice(0, start) + p.insertText + bodyInput.value.slice(end);
-          bodyInput.focus();
-          updateWritingStats(true);
-        });
+        btn.addEventListener("click", () => insertAtCursor(ch.patterns[Number(btn.dataset.insertIdx)].insertText));
       });
+
+      // 写作自查清单
+      const hasParagraphs = text.split(/\n+/).filter((s) => s.trim()).length >= 2;
+      const hasCnPunct = /[，。！？、；：]/.test(text);
+      const reachedMin = cleanLen >= ch.writingTask.minChars;
+      const hitEnough = hitNames.length >= Math.min(2, ch.patterns.length);
+      selfCheckEl.innerHTML = `
+        <div style="font-weight:700;margin-bottom:6px;color:var(--ink-primary);">✅ 交作业前自查</div>
+        <div class="selfcheck-item ${reachedMin ? "ok" : ""}">${reachedMin ? "☑" : "☐"} 字数达到 ${ch.writingTask.minChars} 字</div>
+        <div class="selfcheck-item ${hasParagraphs ? "ok" : ""}">${hasParagraphs ? "☑" : "☐"} 至少分了 2 段（层次清楚）</div>
+        <div class="selfcheck-item ${hasCnPunct ? "ok" : ""}">${hasCnPunct ? "☑" : "☐"} 用了中文标点（，。！？、）</div>
+        <div class="selfcheck-item ${hitEnough ? "ok" : ""}">${hitEnough ? "☑" : "☐"} 至少用上 2 个本课句型</div>
+      `;
 
       if (shouldPersist) {
         AUTH.updateCurrentStudent((u) => {
@@ -1179,7 +1610,7 @@
     input.addEventListener("input", () => { state.patternSearch = input.value; renderPatternsPage(stage); });
   }
 
-  // ==================== 4. 学生个人学习档案与留痕页 ====================
+  // ==================== 4. 学生个人学习档案（支持导入老师批改评语） ====================
   function renderPortfolioPage(stage) {
     const stu = getStudent();
     if (!stu) return;
@@ -1191,11 +1622,15 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
           <div>
             <h3 class="panel-title">📝 ${escapeHtml(stu.name)} 的学习留痕档案（学号：${escapeHtml(stu.studentId)}）</h3>
-            <p class="panel-sub" style="margin-bottom:0;">最近学习：${escapeHtml(stu.lastActiveAt)} · 累计登录 ${stu.loginCount || 1} 次。点击右侧按钮可把学习档案发给老师汇总。</p>
+            <p class="panel-sub" style="margin-bottom:0;">最近学习：${escapeHtml(stu.lastActiveAt)} · 累计登录 ${stu.loginCount || 1} 次。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn-primary" id="btnExportStudentJson">📤 导出学习档案发给老师 (.json)</button>
-            <button class="btn-secondary" id="btnExportAllTxt">⬇️ 导出全部作文 (.txt)</button>
+            <label class="btn-secondary" style="cursor:pointer;">
+              📥 导入老师评语 (.json)
+              <input type="file" id="studentImportFeedback" accept=".json" style="display:none;" />
+            </label>
+            <button class="btn-primary" id="btnExportStudentJson">📤 导出学习档案 (.json)</button>
+            <button class="btn-secondary" id="btnExportAllTxt">⬇️ 导出作文 (.txt)</button>
           </div>
         </div>
 
@@ -1214,7 +1649,7 @@
           }).join("")}
         </div>
 
-        <h4 style="font-family:var(--font-serif);margin-bottom:10px;">🕒 学习行为留痕足迹（最近记录）</h4>
+        <h4 style="font-family:var(--font-serif);margin-bottom:10px;">🕒 学习行为留痕足迹</h4>
         <div class="trace-log-list" style="margin-bottom:22px;">
           ${(stu.activityLog || [])
             .slice(0, 20)
@@ -1222,13 +1657,14 @@
             .join("")}
         </div>
 
-        <h4 style="font-family:var(--font-serif);margin-bottom:12px;">✍️ 已保存的习作（${writtenChapters.length} 篇）</h4>
+        <h4 style="font-family:var(--font-serif);margin-bottom:12px;">✍️ 已保存的习作与老师评语（${writtenChapters.length} 篇）</h4>
         ${
           writtenChapters.length === 0
             ? `<div style="padding:24px;text-align:center;background:var(--bg-paper);border-radius:12px;color:var(--ink-muted);">还没有保存作文，快去任意一幕开始写作吧！</div>`
             : writtenChapters
                 .map((ch) => {
                   const e = stu.essays[ch.id];
+                  const tfb = stu.teacherFeedback?.[ch.id];
                   const len = e.body.replace(/\s+/g, "").length;
                   return `
                     <div class="pattern-table-card">
@@ -1240,6 +1676,11 @@
                         <button class="btn-secondary" data-edit-essay="${ch.id}">继续修改</button>
                       </div>
                       <div style="white-space:pre-wrap;font-size:14.5px;color:var(--ink-secondary);background:var(--bg-paper);padding:12px 14px;border-radius:8px;">${escapeHtml(e.body)}</div>
+                      ${
+                        tfb
+                          ? `<div class="teacher-fb-box"><strong>👩‍🏫 老师评语（${"⭐".repeat(tfb.stars || 0)}）：</strong>${escapeHtml(tfb.comment)}</div>`
+                          : ""
+                      }
                     </div>
                   `;
                 })
@@ -1255,6 +1696,19 @@
         state.currentStep = "write";
         renderMain();
       });
+    });
+
+    document.getElementById("studentImportFeedback").addEventListener("change", async (ev) => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        AUTH.importStudentJsonText(text);
+        alert("老师评语已成功导入！刷新即可查看。");
+        renderPortfolioPage(stage);
+      } catch (err) {
+        alert("导入失败：" + err.message);
+      }
     });
 
     document.getElementById("btnExportStudentJson").addEventListener("click", () => AUTH.exportCurrentStudentJson());
@@ -1275,12 +1729,11 @@
     });
   }
 
-  // ==================== 5. 教师管理与全班留痕看板 ====================
+  // ==================== 5. 教师管理看板（新增作文打星与评语回传！） ====================
   function renderTeacherDashboard(stage) {
     const users = Object.values(AUTH.loadAllUsers());
     const countryMap = {};
     COUNTRIES.forEach((c) => (countryMap[c.id] = c.name));
-
     const totalEssays = users.reduce((s, u) => s + AUTH.computeStudentStats(u).essayCount, 0);
     const totalDone = users.reduce((s, u) => s + AUTH.computeStudentStats(u).doneCount, 0);
     const selectedUser = users.find((u) => u.studentId === state.selectedTeacherStudentId) || users[0] || null;
@@ -1289,12 +1742,13 @@
       <div class="panel-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
           <div>
-            <h3 class="panel-title">👩‍🏫 教师教学管理与学生留痕看板</h3>
-            <p class="panel-sub" style="margin-bottom:0;">支持查看本机学习记录、批量导入学生提交的 <code>.json</code> 学习档案，并一键导出 Excel/CSV 全班成绩表。</p>
+            <h3 class="panel-title">👩‍🏫 教师教学管理与作文批改看板</h3>
+            <p class="panel-sub" style="margin-bottom:0;">支持查看全班进度、给作文打星写评语、回传 <code>.json</code> 给学生，或导出全班 CSV 汇总表。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-secondary" id="dashPreviewCourse" style="border-color:var(--jade);color:var(--jade);font-weight:700;">👁️ 预览互动课程</button>
             <label class="btn-primary" style="cursor:pointer;">
-              📥 导入学生学习档案 (.json)
+              📥 导入学生档案 (.json)
               <input type="file" id="teacherImportInput" accept=".json" multiple style="display:none;" />
             </label>
             <button class="btn-secondary" id="btnExportClassCsv">📊 导出全班汇总表 (.csv)</button>
@@ -1309,16 +1763,12 @@
 
         ${
           users.length === 0
-            ? `<div style="padding:36px;text-align:center;background:var(--bg-paper);border-radius:12px;color:var(--ink-muted);">
-                目前还没有学生档案。可以切换至“学生账号入口”体验学生登录，或点击右上角“📥 导入学生学习档案 (.json)”汇总学生提交的记录！
-               </div>`
+            ? `<div style="padding:36px;text-align:center;background:var(--bg-paper);border-radius:12px;color:var(--ink-muted);">目前还没有学生档案。请先体验学生登录或导入学生提交的 <code>.json</code> 档案！</div>`
             : `
           <div class="teacher-table-wrap" style="margin-bottom:22px;">
             <table class="teacher-table">
               <thead>
-                <tr>
-                  <th>学号</th><th>姓名</th><th>国家</th><th>已完成幕数</th><th>练习正确率</th><th>已写作文</th><th>总字数</th><th>最近活跃</th><th>操作</th>
-                </tr>
+                <tr><th>学号</th><th>姓名</th><th>国家</th><th>已完成幕数</th><th>练习正确率</th><th>已写作文</th><th>总字数</th><th>最近活跃</th><th>操作</th></tr>
               </thead>
               <tbody>
                 ${users
@@ -1334,7 +1784,7 @@
                         <td>${st.essayCount} 篇</td>
                         <td>${st.totalWords} 字</td>
                         <td>${escapeHtml(u.lastActiveAt || "-")}</td>
-                        <td><button class="btn-ghost" data-view-stu="${escapeHtml(u.studentId)}" style="padding:4px 10px;font-size:12px;">查看详情</button></td>
+                        <td><button class="btn-ghost" data-view-stu="${escapeHtml(u.studentId)}" style="padding:4px 10px;font-size:12px;">批改/详情</button></td>
                       </tr>
                     `;
                   })
@@ -1347,9 +1797,10 @@
             selectedUser
               ? `
             <div style="border-top:2px dashed var(--border);padding-top:18px;">
-              <h4 style="font-family:var(--font-serif);font-size:18px;margin-bottom:10px;">
-                🔍 学生详情：${escapeHtml(selectedUser.name)}（${escapeHtml(selectedUser.studentId)} · ${escapeHtml(countryMap[selectedUser.countryId] || "")}）
-              </h4>
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                <h4 style="font-family:var(--font-serif);font-size:18px;">🔍 学生详情：${escapeHtml(selectedUser.name)}（${escapeHtml(selectedUser.studentId)} · ${escapeHtml(countryMap[selectedUser.countryId] || "")}）</h4>
+                <button class="btn-secondary" id="btnExportGradedStu">📤 导出含教师评语档案 (.json)</button>
+              </div>
               <h5 style="margin-bottom:8px;">🕒 学习行为留痕日志</h5>
               <div class="trace-log-list" style="margin-bottom:16px;">
                 ${(selectedUser.activityLog || [])
@@ -1357,17 +1808,28 @@
                   .map((l) => `<div class="trace-log-item"><span class="trace-time">${escapeHtml(l.time)}</span><span>${escapeHtml(l.action)}</span></div>`)
                   .join("")}
               </div>
-              <h5 style="margin-bottom:8px;">✍️ 该生全部作文</h5>
+              <h5 style="margin-bottom:8px;">✍️ 作文批改与打星</h5>
               ${
                 CHAPTERS.filter((ch) => selectedUser.essays?.[ch.id]?.body?.trim()).length === 0
                   ? `<p style="color:var(--ink-muted);font-size:13.5px;">该生暂未提交作文。</p>`
                   : CHAPTERS.filter((ch) => selectedUser.essays?.[ch.id]?.body?.trim())
                       .map((ch) => {
                         const e = selectedUser.essays[ch.id];
+                        const tfb = selectedUser.teacherFeedback?.[ch.id] || { stars: 4, comment: "" };
                         return `
                           <div class="pattern-table-card">
                             <div style="margin-bottom:6px;"><strong>《${escapeHtml(e.title)}》</strong> <span style="font-size:12px;color:var(--ink-muted);">第${ch.order}幕 · 命中句型：${escapeHtml((e.hitPatterns || []).join("、") || "无")}</span></div>
                             <div style="white-space:pre-wrap;font-size:14px;background:var(--bg-paper);padding:10px 12px;border-radius:8px;">${escapeHtml(e.body)}</div>
+                            <div class="teacher-fb-box">
+                              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                                <strong style="font-size:13px;">评分：</strong>
+                                <div class="star-picker" data-star-ch="${ch.id}">
+                                  ${[1, 2, 3, 4, 5].map((n) => `<span class="${n <= (tfb.stars || 0) ? "on" : ""}" data-star-val="${n}">★</span>`).join("")}
+                                </div>
+                              </div>
+                              <textarea id="tComment-${ch.id}" placeholder="写给学生的鼓励或修改建议（如：顿号用得很好，第二段可以多加一句自己的感受！）">${escapeHtml(tfb.comment || "")}</textarea>
+                              <button class="btn-primary" style="padding:6px 14px;font-size:13px;" data-save-fb="${ch.id}">保存评语</button>
+                            </div>
                           </div>
                         `;
                       })
@@ -1389,21 +1851,43 @@
       });
     });
 
-    const importInp = document.getElementById("teacherImportInput");
-    importInp.addEventListener("change", async () => {
-      const files = Array.from(importInp.files || []);
+    if (selectedUser) {
+      const starDraft = {};
+      stage.querySelectorAll("[data-star-ch]").forEach((picker) => {
+        const cid = picker.dataset.starCh;
+        starDraft[cid] = selectedUser.teacherFeedback?.[cid]?.stars || 4;
+        picker.querySelectorAll("[data-star-val]").forEach((s) => {
+          s.addEventListener("click", () => {
+            const val = Number(s.dataset.starVal);
+            starDraft[cid] = val;
+            picker.querySelectorAll("[data-star-val]").forEach((x) => x.classList.toggle("on", Number(x.dataset.starVal) <= val));
+          });
+        });
+      });
+
+      stage.querySelectorAll("[data-save-fb]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const cid = btn.dataset.saveFb;
+          const comment = document.getElementById(`tComment-${cid}`).value;
+          AUTH.saveTeacherFeedback(selectedUser.studentId, cid, { stars: starDraft[cid] || 4, comment });
+          btn.textContent = "✓ 已保存评语";
+          setTimeout(() => (btn.textContent = "保存评语"), 1800);
+        });
+      });
+
+      const expGraded = document.getElementById("btnExportGradedStu");
+      if (expGraded) expGraded.addEventListener("click", () => AUTH.exportStudentFeedbackJson(selectedUser.studentId));
+    }
+
+    document.getElementById("teacherImportInput").addEventListener("change", async (ev) => {
+      const files = Array.from(ev.target.files || []);
       let okCount = 0;
       for (const f of files) {
-        try {
-          const text = await f.text();
-          AUTH.importStudentJsonText(text);
-          okCount++;
-        } catch (err) {
-          alert(`导入 ${f.name} 失败：${err.message}`);
-        }
+        try { AUTH.importStudentJsonText(await f.text()); okCount++; }
+        catch (err) { alert(`导入 ${f.name} 失败：${err.message}`); }
       }
       if (okCount > 0) {
-        alert(`成功导入 ${okCount} 份学生学习留痕档案！`);
+        alert(`成功导入 ${okCount} 份学生档案！`);
         renderTeacherDashboard(stage);
       }
     });
@@ -1412,6 +1896,14 @@
       if (users.length === 0) return alert("暂无学生数据可导出！");
       AUTH.exportClassCsv(COUNTRIES);
     });
+    const dashPrevBtn = document.getElementById("dashPreviewCourse");
+    if (dashPrevBtn) {
+      dashPrevBtn.addEventListener("click", () => {
+        state.teacherPreviewing = true;
+        state.view = "overview";
+        renderMain();
+      });
+    }
   }
 
   // ==================== 弹窗与灯箱 ====================
@@ -1436,7 +1928,7 @@
     document.getElementById("lightboxImg").src = it.img;
     document.getElementById("lightboxTag").textContent = `${it.tag} · ${it.origin}`;
     document.getElementById("lightboxTitle").textContent = it.name;
-    document.getElementById("lightboxDesc").textContent = it.desc;
+    document.getElementById("lightboxDesc").textContent = state.showVocabRu && it.descRu ? `${it.desc}\n🇷🇺 ${it.descRu}` : it.desc;
     document.getElementById("lightboxModal").classList.remove("hidden");
   }
 
@@ -1465,7 +1957,6 @@
     }
   });
 
-  // 登录页事件
   document.querySelectorAll("[data-auth-tab]").forEach((tab) => {
     tab.addEventListener("click", () => {
       document.querySelectorAll("[data-auth-tab]").forEach((t) => t.classList.remove("active"));
@@ -1507,14 +1998,32 @@
     }
   });
 
-  // 顶部导航事件
+  document.getElementById("btnVocabToggle").addEventListener("click", () => {
+    state.showVocabRu = !state.showVocabRu;
+    syncStudentControls();
+    renderMain();
+  });
+
+  document.getElementById("btnTeacherPreview").addEventListener("click", () => {
+    stopSpeech();
+    if (state.teacherPreviewing) {
+      state.teacherPreviewing = false;
+      state.view = "teacher";
+    } else {
+      state.teacherPreviewing = true;
+      state.view = "overview";
+    }
+    renderMain();
+  });
+
   document.getElementById("btnLogout").addEventListener("click", () => {
     stopSpeech();
+    state.teacherPreviewing = false;
     AUTH.logout();
     showAuthGate();
   });
   document.getElementById("btnHome").addEventListener("click", () => {
-    if (AUTH.getSession()?.role === "teacher") return;
+    if (AUTH.getSession()?.role === "teacher" && !state.teacherPreviewing) return;
     state.view = "overview";
     renderMain();
   });
@@ -1529,19 +2038,20 @@
   const countrySelect = document.getElementById("countrySelect");
   if (countrySelect) {
     countrySelect.addEventListener("change", () => {
-      AUTH.updateCurrentStudent((u) => { u.countryId = countrySelect.value; });
+      if (getStudent()) AUTH.updateCurrentStudent((u) => { u.countryId = countrySelect.value; });
+      else state.previewCountryId = countrySelect.value;
       renderMain();
     });
   }
   document.querySelectorAll("[data-gender]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      AUTH.updateCurrentStudent((u) => { u.gender = btn.dataset.gender; });
+      if (getStudent()) AUTH.updateCurrentStudent((u) => { u.gender = btn.dataset.gender; });
+      else state.previewGender = btn.dataset.gender;
       syncStudentControls();
       renderMain();
     });
   });
 
-  // 关闭弹窗
   const modalBackdrop = document.getElementById("patternModal");
   document.getElementById("modalClose").addEventListener("click", () => modalBackdrop.classList.add("hidden"));
   modalBackdrop.addEventListener("click", (e) => { if (e.target === modalBackdrop) modalBackdrop.classList.add("hidden"); });
@@ -1550,7 +2060,6 @@
   document.getElementById("lightboxClose").addEventListener("click", () => lbBackdrop.classList.add("hidden"));
   lbBackdrop.addEventListener("click", (e) => { if (e.target === lbBackdrop) lbBackdrop.classList.add("hidden"); });
 
-  // 启动检查会话
   if (AUTH && AUTH.getSession()) {
     enterAppAfterAuth();
   } else {
