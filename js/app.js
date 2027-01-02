@@ -13,6 +13,8 @@
   const PARA_ORDERS = window.XIAN_PARAGRAPH_ORDERS || {};
   const GUIDED_CLOZES = window.XIAN_GUIDED_CLOZES || {};
   const FLOWING_DRILLS = window.XIAN_FLOWING_DRILLS || {};
+  const PATTERN_HINTS = window.XIAN_PATTERN_HINTS || {};
+  const WORDBANK_RU = window.XIAN_WORDBANK_RU || {};
   const AUTH = window.XIAN_AUTH;
 
   const state = {
@@ -145,9 +147,15 @@
     }
   }
 
-  function lookupNeuralAudio(rawText) {
+  function lookupNeuralAudio(rawText, ttsSide) {
     const manifest = window.XIAN_AUDIO_MANIFEST || {};
     const resolved = tpl(rawText).replace(/\[\/?p\d+\]/g, "").trim();
+    const stu = getStudent();
+    const gender = stu?.gender || state.previewGender || "m";
+    if (ttsSide === "me") {
+      const gKey = `${gender}|${resolved}`;
+      if (manifest[gKey]) return manifest[gKey];
+    }
     if (manifest[resolved]) return manifest[resolved];
     const defaultResolved = String(rawText || "")
       .replace(/\[\/?p\d+\]/g, "")
@@ -156,9 +164,9 @@
       .replace(/\{food\}/g, "手抓饭")
       .replace(/\{landmark\}/g, "天山雪峰")
       .trim();
-    // 只有原句不含动态 {country}/{city} 时才直接复用默认音轨，避免读错学生自己选择的国家
-    if (!/\{(country|city|food|landmark)\}/.test(rawText || "") && manifest[defaultResolved]) {
-      return manifest[defaultResolved];
+    if (!/\{(country|city|food|landmark)\}/.test(rawText || "")) {
+      if (ttsSide === "me" && manifest[`${gender}|${defaultResolved}`]) return manifest[`${gender}|${defaultResolved}`];
+      if (manifest[defaultResolved]) return manifest[defaultResolved];
     }
     return null;
   }
@@ -195,7 +203,7 @@
     playNext();
   }
 
-  function speakChinese(rawText, btn) {
+  function speakChinese(rawText, btn, ttsSide) {
     if (currentTtsBtn === btn) {
       stopSpeech();
       return;
@@ -206,7 +214,7 @@
     btn.classList.add("speaking");
     btn.textContent = "⏹ 停止";
 
-    const audioPath = lookupNeuralAudio(rawText);
+    const audioPath = lookupNeuralAudio(rawText, ttsSide || btn?.dataset?.ttsSide || "");
     const clean = tpl(rawText).replace(/\[\/?p\d+\]/g, "").trim();
     if (audioPath) {
       const audio = new Audio(audioPath);
@@ -223,14 +231,50 @@
     speakViaWebSpeechChunks(clean, btn);
   }
 
+  function decorateInlineVocab(htmlStr, chId) {
+    const list = VOCAB_RU[chId] || [];
+    if (!list.length) return htmlStr;
+    const entries = [];
+    list.forEach((v) => {
+      String(v.w || "")
+        .split(/\s*\/\s*/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2)
+        .forEach((word) => entries.push({ word, p: v.p, ru: v.ru, t: v.t || "" }));
+    });
+    if (!entries.length) return htmlStr;
+    entries.sort((a, b) => b.word.length - a.word.length);
+    const map = {};
+    entries.forEach((e) => { if (!map[e.word]) map[e.word] = e; });
+    const re = new RegExp(
+      Object.keys(map)
+        .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("|"),
+      "g"
+    );
+    // 仅替换 HTML 标签外部的纯文本，避免破坏 hl-pattern 标签属性
+    return htmlStr
+      .split(/(<[^>]+>)/g)
+      .map((seg) => {
+        if (!seg || seg.startsWith("<")) return seg;
+        return seg.replace(re, (m) => {
+          const info = map[m];
+          if (!info) return m;
+          return `<span class="vocab-inline" data-vw="${escapeHtml(m)}" data-vp="${escapeHtml(info.p)}" data-vru="${escapeHtml(info.ru)}" data-vt="${escapeHtml(info.t)}" title="点击查看拼音与俄语释义">${m}</span>`;
+        });
+      })
+      .join("");
+  }
+
   function formatPatternText(text, chapter) {
     const safe = escapeHtml(tpl(text));
-    return safe.replace(/\[p(\d+)\](.*?)\[\/p\1\]/g, (_, idx, inner) => {
+    const withPatterns = safe.replace(/\[p(\d+)\](.*?)\[\/p\1\]/g, (_, idx, inner) => {
       const pIdx = Number(idx);
       const pat = chapter.patterns[pIdx];
       const title = pat ? `点击查看句型：${pat.name}` : "核心句型";
       return `<span class="hl-pattern" data-chapter="${chapter.id}" data-pidx="${pIdx}" title="${escapeHtml(title)}">${inner}</span>`;
     });
+    return decorateInlineVocab(withPatterns, chapter.id);
   }
 
   function renderFormulaBlocks(pattern) {
@@ -599,11 +643,11 @@
     const nextCh = idx < CHAPTERS.length - 1 ? CHAPTERS[idx + 1] : null;
 
     const tabs = [
-      { key: "scene", label: "① 实景与文化" },
-      { key: "patterns", label: "② 句型工坊" },
-      { key: "practice", label: "③ 闯关与流水句" },
-      { key: "model", label: "④ 篇章与范文" },
-      { key: "write", label: "⑤ 方格稿纸写作" }
+      { key: "scene", label: "① 实景与文化", ru: "Диалог" },
+      { key: "patterns", label: "② 句型工坊", ru: "Конструкции" },
+      { key: "practice", label: "③ 闯关与流水句", ru: "Тест" },
+      { key: "model", label: "④ 篇章与范文", ru: "Образец" },
+      { key: "write", label: "⑤ 方格稿纸写作", ru: "Сочинение" }
     ];
 
     stage.innerHTML = `
@@ -621,7 +665,12 @@
       </section>
 
       <div class="step-tabs" role="tablist">
-        ${tabs.map((t) => `<button class="step-tab ${state.currentStep === t.key ? "active" : ""}" data-step="${t.key}">${t.label}</button>`).join("")}
+        ${tabs
+          .map(
+            (t) =>
+              `<button class="step-tab ${state.currentStep === t.key ? "active" : ""}" data-step="${t.key}">${t.label}${state.showVocabRu ? `<span class="step-ru">${t.ru}</span>` : ""}</button>`
+          )
+          .join("")}
       </div>
 
       <div id="stepContent"></div>
@@ -739,7 +788,7 @@
     container.innerHTML = `
       <div class="panel-card">
         <h3 class="panel-title">🎭 西安实景交际剧场（点击“下一句”推进对话）</h3>
-        <p class="panel-sub">背景：${escapeHtml(tpl(ch.sceneContext))} 点击台词中<span style="background:#fde6b8;padding:1px 5px;border-radius:4px;font-weight:600;">高亮的核心句型</span>可看解释。</p>
+        <p class="panel-sub">背景：${escapeHtml(tpl(ch.sceneContext))} 点击台词中<span style="background:#fde6b8;padding:1px 5px;border-radius:4px;font-weight:600;">高亮的核心句型</span>可看解释，点击<span style="border-bottom:2px dotted var(--jade);font-weight:600;">虚线生词</span>可查拼音和俄语。</p>
 
         <div class="vn-stage" style="background:${scene.sky};">
           <div class="vn-backdrop">
@@ -764,7 +813,7 @@
           <div class="vn-dialogue-box">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <div class="vn-speaker-tag" style="background:${speakerColor};">${escapeHtml(tpl(curLine.speaker))}</div>
-              <button class="tts-btn" data-tts-text="${escapeHtml(curLine.text)}" data-label="🔊 听这句" style="margin-top:-18px;">🔊 听这句</button>
+              <button class="tts-btn" data-tts-text="${escapeHtml(curLine.text)}" data-tts-side="${escapeHtml(curLine.side)}" data-label="🔊 听这句" style="margin-top:-18px;">🔊 听这句</button>
             </div>
             <div class="vn-line-text">${formatPatternText(curLine.text, ch)}</div>
             <div class="vn-controls">
@@ -877,16 +926,28 @@
             .map((p, i) => {
               const prevTry = savedTries[i] || { text: "", passed: false };
               const check = prevTry.text ? validateQuickTrySentence(prevTry.text, p) : { passed: false, hint: "待练习" };
+              const hint = PATTERN_HINTS[ch.id]?.[i] || null;
               return `
                 <div class="pattern-card">
                   <div class="pattern-head">
                     <div class="pattern-name">
                       <span class="pattern-num-badge">${i + 1}</span>
                       <span>${escapeHtml(p.name)}</span>
+                      ${state.showVocabRu && hint?.ru ? `<span class="pattern-ru-pill">🇷🇺 ${escapeHtml(hint.ru)}</span>` : ""}
                     </div>
-                    <span style="font-size:12.5px;color:var(--ink-muted);">${escapeHtml(p.meaning)}</span>
                   </div>
+                  <div class="pattern-plain-desc">💡 ${escapeHtml(hint?.plain || p.meaning)}</div>
                   <div class="formula-blocks">${renderFormulaBlocks(p)}</div>
+                  ${
+                    hint?.good && hint?.bad
+                      ? `
+                    <div class="pattern-compare-row">
+                      <div class="compare-pill good">✅ <strong>这样说对：</strong>${escapeHtml(hint.good)}</div>
+                      <div class="compare-pill bad">❌ <strong>不要这样说：</strong>${escapeHtml(hint.bad)}</div>
+                    </div>
+                  `
+                      : ""
+                  }
                   <div class="pattern-ex-showcase">
                     <div class="ex-showcase-label">✨ 西安 / 丝路示范例句（黄色高亮为本句型核心结构）</div>
                     ${p.examples
@@ -900,7 +961,7 @@
                       )
                       .join("")}
                   </div>
-                  ${p.warn ? `<div class="pattern-warn">⚠️ <strong>易错提醒：</strong>${escapeHtml(p.warn)}</div>` : ""}
+                  ${!hint?.bad && p.warn ? `<div class="pattern-warn">⚠️ <strong>易错提醒：</strong>${escapeHtml(p.warn)}</div>` : ""}
                   <div class="quick-try-row">
                     <input type="text" class="quick-try-input" data-try-idx="${i}" value="${escapeHtml(prevTry.text)}" placeholder="⚡ 试着用“${escapeHtml(p.name)}”造一句（如：${escapeHtml(p.insertText)}）" />
                     <span class="quick-try-badge ${check.passed ? "ok" : ""}" id="try-badge-${i}">${escapeHtml(check.hint)}</span>
@@ -1407,13 +1468,30 @@
             ${
               bank.length
                 ? `
-              <div style="font-size:12.5px;color:var(--ink-secondary);margin-bottom:6px;font-weight:600;">💡 本课实用词库（点击直接插入到作文里）：</div>
+              <div style="font-size:12.5px;color:var(--ink-secondary);margin-bottom:6px;font-weight:600;">💡 本课实用词库（点击直接插入到作文里${state.showVocabRu ? " · Нажмите, чтобы вставить слово" : ""}）：</div>
               <div class="word-bank-row">
-                ${bank.map((w) => `<button class="word-bank-chip" data-insert-word="${escapeHtml(w)}">+ ${escapeHtml(w)}</button>`).join("")}
+                ${bank
+                  .map((w) => {
+                    const ru = WORDBANK_RU[w] || "";
+                    return `<button class="word-bank-chip" data-insert-word="${escapeHtml(w)}" title="${ru ? escapeHtml(w + " · " + ru) : escapeHtml(w)}">+ ${escapeHtml(w)}${state.showVocabRu && ru ? ` <span class="wb-ru">${escapeHtml(ru)}</span>` : ""}</button>`;
+                  })
+                  .join("")}
               </div>
             `
                 : ""
             }
+
+            <div class="write-helper-bar">
+              <button class="btn-secondary" id="btnInsertOutline" style="padding:7px 12px;font-size:13px;">🧩 一键填入分段提纲${state.showVocabRu ? " · План абзацев" : ""}</button>
+              <details class="write-ref-drawer">
+                <summary>📖 边写边看：参考本课示范短文${state.showVocabRu ? " · Образец" : ""}</summary>
+                <div class="write-ref-body">
+                  <strong style="font-family:var(--font-serif);font-size:15px;">《${escapeHtml(ch.modelEssay.title)}》</strong>
+                  ${ch.modelEssay.paragraphs.map((p) => `<p>${formatPatternText(p, ch)}</p>`).join("")}
+                </div>
+              </details>
+            </div>
+
             <div class="writing-meta-inputs">
               <input type="text" class="text-input" id="essayTitleInput" placeholder="输入你的作文题目" value="${escapeHtml(savedEssay.title)}" />
               <input type="text" class="text-input" id="essayAuthorInput" placeholder="作者姓名" value="${escapeHtml(stu?.name || "")}" />
@@ -1422,9 +1500,9 @@
 
             <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;align-items:center;">
               <button class="btn-primary" id="btnToggleGaozhi">📄 切换方格稿纸预览</button>
-              <button class="btn-secondary" id="btnCopyEssay">📋 复制全文</button>
-              <button class="btn-secondary" id="btnExportStudentNow">📤 导出我的学习档案 (.json)</button>
-              <span id="saveStatus" style="font-size:12.5px;color:var(--jade);margin-left:auto;">✓ 已自动留痕保存</span>
+              <button class="btn-secondary" id="btnCopyEssay">📋 一键复制作文（发微信/学习通）</button>
+              <button class="btn-secondary" id="btnExportStudentNow">📤 导出学习档案 (.json)</button>
+              <span id="saveStatus" style="font-size:12.5px;color:var(--jade);margin-left:auto;">✓ 已自动保存</span>
             </div>
             <div id="gaozhiContainer" class="hidden"></div>
           </div>
@@ -1558,13 +1636,44 @@
       gaozhiContainer.classList.toggle("hidden");
       if (!gaozhiContainer.classList.contains("hidden")) renderGaozhiPreview();
     });
+    document.getElementById("btnInsertOutline").addEventListener("click", () => {
+      const outline = ch.structureFlow
+        .map((step, idx) => `【第${idx + 1}段：${step}】\n`)
+        .join("\n");
+      if (bodyInput.value.trim()) {
+        if (!confirm("作文框里已有文字，是否把分段提纲追加到末尾？（不会删除你已写的内容）")) return;
+        bodyInput.value = bodyInput.value.trimEnd() + "\n\n" + outline;
+      } else {
+        bodyInput.value = outline;
+      }
+      bodyInput.focus();
+      updateWritingStats(true);
+    });
     document.getElementById("btnExportStudentNow").addEventListener("click", () => AUTH.exportCurrentStudentJson());
     document.getElementById("btnCopyEssay").addEventListener("click", () => {
-      const full = `《${titleInput.value.trim() || ch.writingTask.defaultTitle}》\n作者：${authorInput.value.trim()}（学号：${stu?.studentId || ""}）\n（对应：第${ch.order}幕 · ${ch.origTitle}）\n\n${bodyInput.value}`;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(full).then(() => {
-          document.getElementById("saveStatus").textContent = "✅ 已复制到剪贴板！";
+      const c = getCountry();
+      const full = `《${titleInput.value.trim() || ch.writingTask.defaultTitle}》\n作者：${authorInput.value.trim() || stu?.name || ""}（学号：${stu?.studentId || ""} · ${c.name}）\n（对应：第${ch.order}幕 · ${ch.origTitle}）\n\n${bodyInput.value}`;
+      const showCopied = () => {
+        document.getElementById("saveStatus").textContent = "✅ 已复制全文，可直接粘贴发给老师！";
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(full).then(showCopied).catch(() => {
+          const ta = document.createElement("textarea");
+          ta.value = full;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          showCopied();
         });
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = full;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showCopied();
       }
     });
     updateWritingStats(false);
@@ -1622,7 +1731,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
           <div>
             <h3 class="panel-title">📝 ${escapeHtml(stu.name)} 的学习留痕档案（学号：${escapeHtml(stu.studentId)}）</h3>
-            <p class="panel-sub" style="margin-bottom:0;">最近学习：${escapeHtml(stu.lastActiveAt)} · 累计登录 ${stu.loginCount || 1} 次。</p>
+            <p class="panel-sub" style="margin-bottom:0;">最近学习：${escapeHtml(stu.lastActiveAt)} · 累计登录 ${stu.loginCount || 1} 次。换手机或浏览器前请先点“导出学习档案”备份！</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <label class="btn-secondary" style="cursor:pointer;">
@@ -1906,18 +2015,63 @@
     }
   }
 
-  // ==================== 弹窗与灯箱 ====================
+  // ==================== 弹窗、生词即点即查与灯箱 ====================
+  function showVocabPopover(targetEl) {
+    const pop = document.getElementById("vocabPopover");
+    if (!pop) return;
+    const w = targetEl.dataset.vw || "";
+    const p = targetEl.dataset.vp || "";
+    const ru = targetEl.dataset.vru || "";
+    const t = targetEl.dataset.vt || "";
+    pop.innerHTML = `
+      <div class="vp-head">
+        <strong>${escapeHtml(w)}</strong>
+        <span class="vp-pinyin">${escapeHtml(p)}</span>
+        ${t ? `<span class="vp-tag">${escapeHtml(t)}</span>` : ""}
+      </div>
+      <div class="vp-ru">🇷🇺 ${escapeHtml(ru)}</div>
+    `;
+    pop.classList.remove("hidden");
+    const rect = targetEl.getBoundingClientRect();
+    if (window.innerWidth <= 600) {
+      pop.style.left = "12px";
+      pop.style.right = "12px";
+      pop.style.top = "auto";
+      pop.style.bottom = "16px";
+    } else {
+      pop.style.right = "auto";
+      pop.style.bottom = "auto";
+      const left = Math.min(window.innerWidth - 290, Math.max(12, rect.left));
+      const top = rect.bottom + 8 + 90 > window.innerHeight ? Math.max(12, rect.top - 86) : rect.bottom + 8;
+      pop.style.left = `${left}px`;
+      pop.style.top = `${top}px`;
+    }
+  }
+
+  function hideVocabPopover() {
+    const pop = document.getElementById("vocabPopover");
+    if (pop) pop.classList.add("hidden");
+  }
+
   function openPatternModal(chapterId, pIdx) {
     const ch = getChapter(chapterId);
     const p = ch.patterns[pIdx];
     if (!p) return;
+    const hint = PATTERN_HINTS[chapterId]?.[pIdx] || null;
     document.getElementById("modalBadge").textContent = `第 ${ch.order} 幕核心句型 · ${ch.origTitle}`;
-    document.getElementById("modalTitle").textContent = p.name;
+    document.getElementById("modalTitle").textContent = hint?.ru && state.showVocabRu ? `${p.name}  (${hint.ru})` : p.name;
     document.getElementById("modalFormula").textContent = "结构：" + p.formula;
-    document.getElementById("modalDesc").textContent = p.meaning;
+    document.getElementById("modalDesc").textContent = hint?.plain || p.meaning;
     const tipEl = document.getElementById("modalTip");
-    if (p.warn) { tipEl.textContent = "⚠️ 易错提醒：" + p.warn; tipEl.classList.remove("hidden"); }
-    else { tipEl.classList.add("hidden"); }
+    if (hint?.good && hint?.bad) {
+      tipEl.innerHTML = `<div>✅ <strong>对：</strong>${escapeHtml(hint.good)}</div><div style="margin-top:4px;">❌ <strong>错：</strong>${escapeHtml(hint.bad)}</div>`;
+      tipEl.classList.remove("hidden");
+    } else if (p.warn) {
+      tipEl.textContent = "⚠️ 易错提醒：" + p.warn;
+      tipEl.classList.remove("hidden");
+    } else {
+      tipEl.classList.add("hidden");
+    }
     document.getElementById("modalExamples").innerHTML = p.examples.map((ex) => `<div class="pattern-ex">${escapeHtml(ex)}</div>`).join("");
     document.getElementById("patternModal").classList.remove("hidden");
   }
@@ -1934,8 +2088,18 @@
 
   // ==================== 全局事件绑定 ====================
   document.addEventListener("click", (e) => {
+    const vocabEl = e.target.closest(".vocab-inline");
+    if (vocabEl) {
+      e.stopPropagation();
+      showVocabPopover(vocabEl);
+      return;
+    }
+    if (!e.target.closest("#vocabPopover")) {
+      hideVocabPopover();
+    }
+
     const ttsBtn = e.target.closest("[data-tts-text]");
-    if (ttsBtn) { speakChinese(ttsBtn.dataset.ttsText, ttsBtn); return; }
+    if (ttsBtn) { speakChinese(ttsBtn.dataset.ttsText, ttsBtn, ttsBtn.dataset.ttsSide || ""); return; }
 
     const lbCard = e.target.closest("[data-lightbox-item]");
     if (lbCard) { openItemLightbox(lbCard.dataset.lightboxItem); return; }

@@ -2476,3 +2476,334 @@ body {
     height: 150px;
   }
 }
+
+
+/* ==================== v4 学生友好升级样式（双语微标、即点即查生词、大白话正误对比、写作台提纲与手机端适配） ==================== */
+.ru-sub {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.78;
+  margin-left: 4px;
+}
+
+.ru-inline {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.auth-storage-tip {
+  background: #f4f8fb;
+  border: 1px solid #cfe0ed;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #35506b;
+  margin-bottom: 14px;
+}
+
+.step-ru {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.76;
+  margin-left: 4px;
+}
+
+.step-tab.active .step-ru {
+  opacity: 0.92;
+}
+
+/* 正文生词即点即查下划线与浮窗 */
+.vocab-inline {
+  border-bottom: 2px dotted var(--jade);
+  cursor: pointer;
+  padding: 0 1px;
+  border-radius: 3px;
+  transition: background 0.15s ease;
+}
+
+.vocab-inline:hover {
+  background: rgba(43, 103, 86, 0.12);
+}
+
+.vocab-popover {
+  position: fixed;
+  z-index: 1200;
+  min-width: 220px;
+  max-width: 310px;
+  background: #fffdf9;
+  border: 1.5px solid var(--jade);
+  border-radius: 12px;
+  padding: 11px 14px;
+  box-shadow: 0 12px 28px rgba(32, 24, 18, 0.22);
+  animation: fadeUp 0.16s ease;
+}
+
+.vocab-popover .vp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.vocab-popover .vp-head strong {
+  font-size: 16px;
+  color: var(--ink-primary);
+}
+
+.vocab-popover .vp-pinyin {
+  font-size: 13px;
+  color: var(--jade);
+  font-weight: 600;
+}
+
+.vocab-popover .vp-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--ink-secondary);
+}
+
+.vocab-popover .vp-ru {
+  font-size: 13.5px;
+  color: #2f4b66;
+  line-height: 1.45;
+}
+
+/* 句型工坊：大白话解释 + 俄语标签 + ✅/❌ 对比 */
+.pattern-ru-pill {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #eef4fa;
+  color: #2c4e70;
+  border: 1px solid #cdddec;
+}
+
+.pattern-plain-desc {
+  font-size: 14.5px;
+  color: var(--ink-primary);
+  background: #fdf9f2;
+  border-left: 3px solid var(--cinnabar);
+  padding: 7px 12px;
+  border-radius: 0 8px 8px 0;
+}
+
+.pattern-compare-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.compare-pill {
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.compare-pill.good {
+  background: #eff9f4;
+  border: 1px solid #b8e0ce;
+  color: #1f5c45;
+}
+
+.compare-pill.bad {
+  background: #fff4f3;
+  border: 1px solid #f0c9c6;
+  color: #8f2223;
+}
+
+/* 写作台：实用词库俄语副标 + 提纲与范文参考抽屉 */
+.wb-ru {
+  font-size: 11px;
+  color: #4b6580;
+  opacity: 0.85;
+}
+
+.write-helper-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.write-ref-drawer {
+  background: #fffaf0;
+  border: 1px solid #e7d1a4;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+}
+
+.write-ref-drawer summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #7c4f10;
+  user-select: none;
+}
+
+.write-ref-body {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2cba0;
+  line-height: 1.8;
+  color: var(--ink-primary);
+}
+
+.write-ref-body p {
+  text-indent: 2em;
+  margin: 6px 0;
+}
+
+/* 手机端专属响应式布局 (≤ 600px，适配微信/手机浏览器) */
+@media (max-width: 600px) {
+  .top-bar {
+    padding: 8px 10px;
+    gap: 8px;
+    height: auto;
+  }
+
+  .brand-seal {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+  }
+
+  .brand-text h1 {
+    font-size: 16px;
+  }
+
+  .brand-text p {
+    display: none;
+  }
+
+  .top-actions {
+    width: 100%;
+    gap: 6px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .top-actions > * {
+    flex-shrink: 0;
+  }
+
+  .progress-pill {
+    display: none;
+  }
+
+  .main-stage {
+    padding: 12px 10px 28px;
+  }
+
+  .panel-card {
+    padding: 14px 12px;
+    border-radius: 12px;
+  }
+
+  .chapter-hero {
+    padding: 14px 12px;
+  }
+
+  .chapter-hero h2 {
+    font-size: 19px;
+  }
+
+  .step-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .step-tab {
+    flex-shrink: 0;
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+
+  .step-ru {
+    display: block;
+    margin-left: 0;
+    font-size: 10px;
+  }
+
+  .vn-stage {
+    min-height: 340px;
+  }
+
+  .vn-actors {
+    height: 155px;
+    padding: 0 8px;
+  }
+
+  .vn-dialogue-box {
+    padding: 12px;
+  }
+
+  .vn-line-text {
+    font-size: 15px;
+    line-height: 1.7;
+  }
+
+  .pattern-compare-row {
+    grid-template-columns: 1fr;
+  }
+
+  .pattern-card {
+    padding: 14px 12px;
+  }
+
+  .pattern-ex-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .choice-btn,
+  .option-btn,
+  .word-chip,
+  .para-card-btn {
+    padding: 11px 12px;
+    font-size: 14.5px;
+  }
+
+  .cloze-select,
+  .punct-select {
+    font-size: 15px;
+    padding: 5px 8px;
+    min-height: 34px;
+  }
+
+  .studio-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .writing-meta-inputs {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-card {
+    padding: 18px 14px;
+    margin: 10px;
+  }
+
+  .auth-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vocab-popover {
+    max-width: none;
+  }
+}

@@ -19,8 +19,8 @@
       </div>
 
       <div class="auth-tabs">
-        <button class="auth-tab active" data-auth-tab="student">🎓 学生账号入口</button>
-        <button class="auth-tab" data-auth-tab="teacher">👩‍🏫 教师管理看板</button>
+        <button class="auth-tab active" data-auth-tab="student">🎓 学生账号入口 <span class="ru-sub">Студент</span></button>
+        <button class="auth-tab" data-auth-tab="teacher">👩‍🏫 教师管理看板 <span class="ru-sub">Учитель</span></button>
       </div>
 
       <!-- 学生登录/注册表单 -->
@@ -29,41 +29,44 @@
 
         <div class="auth-form-grid">
           <div class="auth-field">
-            <label for="loginStudentId">学号 / 账号 ID *</label>
+            <label for="loginStudentId">学号 / ID * <span class="ru-inline">Логин / Номер студента</span></label>
             <input type="text" id="loginStudentId" class="text-input" placeholder="如：20260101 或 Alim2026" />
           </div>
           <div class="auth-field">
-            <label for="loginStudentName">姓名（首次登录必填）</label>
+            <label for="loginStudentName">姓名（首次必填） <span class="ru-inline">Имя</span></label>
             <input type="text" id="loginStudentName" class="text-input" placeholder="如：阿里木 / Alim" />
           </div>
           <div class="auth-field">
-            <label for="loginCountry">我的国家（中亚五国）</label>
+            <label for="loginCountry">我的国家（中亚五国） <span class="ru-inline">Страна</span></label>
             <select id="loginCountry" class="text-input">
-              <option value="kz">哈萨克斯坦 · 阿拉木图</option>
-              <option value="uz">乌兹别克斯坦 · 撒马尔罕</option>
-              <option value="kg">吉尔吉斯斯坦 · 比什凯克</option>
-              <option value="tj">塔吉克斯坦 · 杜尚别</option>
-              <option value="tm">土库曼斯坦 · 阿什哈巴德</option>
+              <option value="kz">哈萨克斯坦 · 阿拉木图 (Казахстан)</option>
+              <option value="uz">乌兹别克斯坦 · 撒马尔罕 (Узбекистан)</option>
+              <option value="kg">吉尔吉斯斯坦 · 比什凯克 (Кыргызстан)</option>
+              <option value="tj">塔吉克斯坦 · 杜尚别 (Таджикистан)</option>
+              <option value="tm">土库曼斯坦 · 阿什哈巴德 (Туркменистан)</option>
             </select>
           </div>
           <div class="auth-field">
-            <label for="loginPin">学习口令（4位数字，防误登）</label>
+            <label for="loginPin">学习口令（4位数字） <span class="ru-inline">Пароль (4 цифры)</span></label>
             <input type="password" id="loginPin" class="text-input" placeholder="默认 1234" value="1234" />
           </div>
         </div>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 16px;flex-wrap:wrap;">
-          <div style="display:flex;align-items:center;gap:8px;font-size:13.5px;">
-            <span>选择角色形象：</span>
-            <label class="radio-pill"><input type="radio" name="loginGender" value="m" checked /> 👦 男生</label>
-            <label class="radio-pill"><input type="radio" name="loginGender" value="f" /> 👧 女生</label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;font-size:13.5px;flex-wrap:wrap;">
+            <span>角色形象 <span class="ru-inline">Персонаж</span>：</span>
+            <label class="radio-pill"><input type="radio" name="loginGender" value="m" checked /> 👦 男生 · Парень</label>
+            <label class="radio-pill"><input type="radio" name="loginGender" value="f" /> 👧 女生 · Девушка</label>
           </div>
-          <span style="font-size:12px;color:var(--ink-muted);">所有练习、造句与作文将自动按学号留痕保存</span>
+        </div>
+        <div class="auth-storage-tip">
+          💾 学习记录保存在当前浏览器，建议固定用同一浏览器学习；换手机或电脑前，请先点“导出学习档案”保存。<br/>
+          <span style="opacity:0.88;">🇷🇺 Прогресс сохраняется в этом браузере. Перед сменой устройства нажмите «Экспорт (.json)».</span>
         </div>
 
         <div class="auth-error hidden" id="studentAuthError"></div>
         <button class="btn-primary" id="btnStudentLogin" style="width:100%;justify-content:center;padding:12px;font-size:15px;">
-          进入长安留学写作之旅 →
+          进入长安留学写作之旅 · Начать обучение →
         </button>
       </div>
 
@@ -168,10 +171,14 @@
     </div>
   </div>
 
+  <!-- 正文生词即点即查微浮窗 -->
+  <div class="vocab-popover hidden" id="vocabPopover" role="dialog" aria-live="polite"></div>
+
   <!-- 数据与脚本 -->
   <script src="js/visuals.js"></script>
   <script src="js/items.js"></script>
   <script src="js/vocab-ru.js"></script>
+  <script src="js/student-ux-data.js"></script>
   <script src="js/auth-tracker.js"></script>
   <script src="js/audio-manifest.js"></script>
   <script src="js/data-part1.js"></script>
