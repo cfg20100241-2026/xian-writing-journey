@@ -99,10 +99,10 @@
     return { passed: true, hint: "✓ 句型用对了！棒棒的！" };
   }
 
-  // 优先播放微软神经自然人声 MP3（edge-tts 预生成），否则降级为分句自然 Web Speech API
+  // 优先播放微软神经自然人声 MP3（edge-tts 预生成），使用单调 playbackSeq 彻底避免连点/切歌错乱与 AbortError 误触机械音
   let currentTtsBtn = null;
   let currentAudioEl = null;
-  let speechQueueCancelled = false;
+  let playbackSeq = 0;
   let cachedVoices = [];
   function refreshVoices() {
     if ("speechSynthesis" in window) {
@@ -134,12 +134,22 @@
   }
 
   function stopSpeech() {
-    speechQueueCancelled = true;
+    playbackSeq++;
     if (currentAudioEl) {
-      try { currentAudioEl.pause(); currentAudioEl.currentTime = 0; } catch (e) {}
+      const oldAudio = currentAudioEl;
       currentAudioEl = null;
+      try {
+        oldAudio.onplaying = null;
+        oldAudio.onended = null;
+        oldAudio.onerror = null;
+        oldAudio.pause();
+        oldAudio.removeAttribute("src");
+        oldAudio.load();
+      } catch (e) {}
     }
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
     if (currentTtsBtn) {
       currentTtsBtn.classList.remove("speaking");
       currentTtsBtn.textContent = currentTtsBtn.dataset.label || "🔊 听读";
@@ -149,40 +159,37 @@
 
   function lookupNeuralAudio(rawText, ttsSide) {
     const manifest = window.XIAN_AUDIO_MANIFEST || {};
-    const resolved = tpl(rawText).replace(/\[\/?p\d+\]/g, "").trim();
+    const resolved = tpl(rawText).replace(/\[\/?p\d+\]/g, "").replace(/\s+/g, " ").trim();
     const stu = getStudent();
     const gender = stu?.gender || state.previewGender || "m";
     if (ttsSide === "me") {
-      const gKey = `${gender}|${resolved}`;
-      if (manifest[gKey]) return manifest[gKey];
+      if (manifest[`${gender}|${resolved}`]) return manifest[`${gender}|${resolved}`];
+      if (manifest[`m|${resolved}`]) return manifest[`m|${resolved}`];
+      if (manifest[`f|${resolved}`]) return manifest[`f|${resolved}`];
     }
     if (manifest[resolved]) return manifest[resolved];
-    const defaultResolved = String(rawText || "")
-      .replace(/\[\/?p\d+\]/g, "")
-      .replace(/\{country\}/g, "哈萨克斯坦")
-      .replace(/\{city\}/g, "阿拉木图")
-      .replace(/\{food\}/g, "手抓饭")
-      .replace(/\{landmark\}/g, "天山雪峰")
-      .trim();
-    if (!/\{(country|city|food|landmark)\}/.test(rawText || "")) {
-      if (ttsSide === "me" && manifest[`${gender}|${defaultResolved}`]) return manifest[`${gender}|${defaultResolved}`];
-      if (manifest[defaultResolved]) return manifest[defaultResolved];
-    }
+    if (manifest[`${gender}|${resolved}`]) return manifest[`${gender}|${resolved}`];
+    if (manifest[`m|${resolved}`]) return manifest[`m|${resolved}`];
+    if (manifest[`f|${resolved}`]) return manifest[`f|${resolved}`];
     return null;
   }
 
-  function speakViaWebSpeechChunks(clean, btn) {
+  function speakViaWebSpeechChunks(clean, btn, mySeq) {
+    if (mySeq !== playbackSeq) return;
     if (!("speechSynthesis" in window)) {
-      alert("当前浏览器暂不支持语音朗读功能。");
-      stopSpeech();
+      if (mySeq === playbackSeq) stopSpeech();
       return;
     }
     const chunks = clean.split(/(?<=[。！？；\n])/).map((s) => s.trim()).filter(Boolean);
-    if (!chunks.length) { stopSpeech(); return; }
+    if (!chunks.length) {
+      if (mySeq === playbackSeq) stopSpeech();
+      return;
+    }
     const best = pickBestChineseVoice();
     let idx = 0;
     const playNext = () => {
-      if (speechQueueCancelled || idx >= chunks.length) {
+      if (mySeq !== playbackSeq) return;
+      if (idx >= chunks.length) {
         stopSpeech();
         return;
       }
@@ -196,8 +203,13 @@
         u.rate = 0.93;
       }
       u.pitch = 1.0;
-      u.onend = () => setTimeout(playNext, 120);
-      u.onerror = () => stopSpeech();
+      u.onend = () => {
+        if (mySeq !== playbackSeq) return;
+        setTimeout(playNext, 120);
+      };
+      u.onerror = () => {
+        if (mySeq === playbackSeq) stopSpeech();
+      };
       window.speechSynthesis.speak(u);
     };
     playNext();
@@ -209,26 +221,45 @@
       return;
     }
     stopSpeech();
-    speechQueueCancelled = false;
+    const mySeq = ++playbackSeq;
     currentTtsBtn = btn;
     btn.classList.add("speaking");
-    btn.textContent = "⏹ 停止";
+    btn.textContent = "⏳ 加载中…";
 
     const audioPath = lookupNeuralAudio(rawText, ttsSide || btn?.dataset?.ttsSide || "");
-    const clean = tpl(rawText).replace(/\[\/?p\d+\]/g, "").trim();
+    const clean = tpl(rawText).replace(/\[\/?p\d+\]/g, "").replace(/\s+/g, " ").trim();
     if (audioPath) {
-      const audio = new Audio(audioPath);
+      const audio = new Audio();
+      audio.preload = "auto";
+      audio.src = audioPath;
       currentAudioEl = audio;
-      audio.onended = () => stopSpeech();
-      audio.onerror = () => {
-        if (!speechQueueCancelled) speakViaWebSpeechChunks(clean, btn);
+      audio.onplaying = () => {
+        if (mySeq !== playbackSeq) return;
+        btn.textContent = "⏹ 停止";
       };
-      audio.play().catch(() => {
-        if (!speechQueueCancelled) speakViaWebSpeechChunks(clean, btn);
-      });
+      audio.onended = () => {
+        if (mySeq === playbackSeq) stopSpeech();
+      };
+      audio.onerror = () => {
+        if (mySeq !== playbackSeq) return;
+        currentAudioEl = null;
+        btn.textContent = "⏹ 停止";
+        speakViaWebSpeechChunks(clean, btn, mySeq);
+      };
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch((err) => {
+          if (mySeq !== playbackSeq) return;
+          if (err && err.name === "AbortError") return;
+          currentAudioEl = null;
+          btn.textContent = "⏹ 停止";
+          speakViaWebSpeechChunks(clean, btn, mySeq);
+        });
+      }
       return;
     }
-    speakViaWebSpeechChunks(clean, btn);
+    btn.textContent = "⏹ 停止";
+    speakViaWebSpeechChunks(clean, btn, mySeq);
   }
 
   function decorateInlineVocab(htmlStr, chId) {
@@ -690,6 +721,7 @@
 
     stage.querySelectorAll(".step-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
+        stopSpeech();
         state.currentStep = btn.dataset.step;
         renderChapter(stage, ch);
       });
@@ -879,13 +911,13 @@
     `;
 
     const prevBtn = document.getElementById("btnPrevLine");
-    if (prevBtn) prevBtn.addEventListener("click", () => { state.dialogueIdx = Math.max(0, state.dialogueIdx - 1); renderStepScene(container, ch); });
+    if (prevBtn) prevBtn.addEventListener("click", () => { stopSpeech(); state.dialogueIdx = Math.max(0, state.dialogueIdx - 1); renderStepScene(container, ch); });
     const nextBtn = document.getElementById("btnNextLine");
-    if (nextBtn) nextBtn.addEventListener("click", () => { state.dialogueIdx = Math.min(lines.length - 1, state.dialogueIdx + 1); renderStepScene(container, ch); });
-    document.getElementById("btnReplayVN").addEventListener("click", () => { state.dialogueIdx = 0; renderStepScene(container, ch); });
+    if (nextBtn) nextBtn.addEventListener("click", () => { stopSpeech(); state.dialogueIdx = Math.min(lines.length - 1, state.dialogueIdx + 1); renderStepScene(container, ch); });
+    document.getElementById("btnReplayVN").addEventListener("click", () => { stopSpeech(); state.dialogueIdx = 0; renderStepScene(container, ch); });
     document.getElementById("btnToggleTranscript").addEventListener("click", () => { state.showFullTranscript = !state.showFullTranscript; renderStepScene(container, ch); });
     container.querySelectorAll("[data-vn-jump]").forEach((dot) => {
-      dot.addEventListener("click", () => { state.dialogueIdx = Number(dot.dataset.vnJump); renderStepScene(container, ch); });
+      dot.addEventListener("click", () => { stopSpeech(); state.dialogueIdx = Number(dot.dataset.vnJump); renderStepScene(container, ch); });
     });
 
     const choiceBtns = container.querySelectorAll(".choice-btn");
@@ -2202,6 +2234,7 @@
   const countrySelect = document.getElementById("countrySelect");
   if (countrySelect) {
     countrySelect.addEventListener("change", () => {
+      stopSpeech();
       if (getStudent()) AUTH.updateCurrentStudent((u) => { u.countryId = countrySelect.value; });
       else state.previewCountryId = countrySelect.value;
       renderMain();
@@ -2209,6 +2242,7 @@
   }
   document.querySelectorAll("[data-gender]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      stopSpeech();
       if (getStudent()) AUTH.updateCurrentStudent((u) => { u.gender = btn.dataset.gender; });
       else state.previewGender = btn.dataset.gender;
       syncStudentControls();
