@@ -2807,3 +2807,40 @@ body {
     max-width: none;
   }
 }
+
+
+/* 侧边栏一键展开/收起样式 */
+.app-shell.sidebar-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell.sidebar-collapsed .sidebar {
+  display: none;
+}
+
+.sidebar-toggle-btn {
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sidebar-close-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-paper);
+  color: var(--ink-secondary);
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-close-btn:hover {
+  border-color: var(--cinnabar);
+  color: var(--cinnabar);
+  background: #fff4f3;
+}

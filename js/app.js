@@ -25,6 +25,7 @@
     currentChapterId: CHAPTERS[0]?.id || "ch1",
     currentStep: "scene", // scene | patterns | practice | model | write
     sortMode: "story",
+    sidebarOpen: false,
     modelHighlight: true,
     showVocabRu: true,
     patternSearch: "",
@@ -472,7 +473,22 @@
     document.getElementById("btnOverview").classList.toggle("hidden", showTeacherDash);
     document.getElementById("btnPatterns").classList.toggle("hidden", showTeacherDash);
     document.getElementById("btnPortfolio").classList.toggle("hidden", showTeacherDash || isTeacherRole);
-    document.getElementById("sidebar").classList.toggle("hidden", showTeacherDash);
+
+    const toggleSidebarBtn = document.getElementById("btnToggleSidebar");
+    const appShell = document.getElementById("appShell");
+    const sidebarEl = document.getElementById("sidebar");
+    if (toggleSidebarBtn) {
+      toggleSidebarBtn.classList.toggle("hidden", showTeacherDash);
+      toggleSidebarBtn.textContent = state.sidebarOpen ? "✕ 收起目录" : "☰ 课程目录";
+      toggleSidebarBtn.classList.toggle("active", state.sidebarOpen);
+    }
+    if (showTeacherDash) {
+      sidebarEl.classList.add("hidden");
+      appShell.classList.add("sidebar-collapsed");
+    } else {
+      sidebarEl.classList.toggle("hidden", !state.sidebarOpen);
+      appShell.classList.toggle("sidebar-collapsed", !state.sidebarOpen);
+    }
     document.getElementById("appShell").style.gridTemplateColumns = showTeacherDash ? "1fr" : "";
 
     if (isTeacherRole) {
@@ -2143,6 +2159,7 @@
       state.view = "chapter";
       state.currentStep = "scene";
       state.dialogueIdx = 0;
+      if (window.innerWidth <= 960) state.sidebarOpen = false;
       renderMain();
       return;
     }
@@ -2230,6 +2247,21 @@
     state.sortMode = state.sortMode === "story" ? "textbook" : "story";
     renderSidebar();
   });
+
+  const btnToggleSidebar = document.getElementById("btnToggleSidebar");
+  if (btnToggleSidebar) {
+    btnToggleSidebar.addEventListener("click", () => {
+      state.sidebarOpen = !state.sidebarOpen;
+      updateHeaderUI();
+    });
+  }
+  const btnCloseSidebar = document.getElementById("btnCloseSidebar");
+  if (btnCloseSidebar) {
+    btnCloseSidebar.addEventListener("click", () => {
+      state.sidebarOpen = false;
+      updateHeaderUI();
+    });
+  }
 
   const countrySelect = document.getElementById("countrySelect");
   if (countrySelect) {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>长安留学手记 · 中级汉语写作互动平台</title>
-  <link rel="stylesheet" href="css/style.css?v=20270102v5" />
+  <link rel="stylesheet" href="css/style.css?v=20270102v6" />
 </head>
 <body>
   <!-- 独立账号登录入口门户 -->
@@ -89,11 +89,14 @@
 
   <!-- 顶部导航栏 -->
   <header class="top-bar">
-    <div class="brand" id="btnHome" title="返回路线总览">
-      <div class="brand-seal">长安</div>
-      <div class="brand-text">
-        <h1>长安留学手记</h1>
-        <p>《发展汉语·中级写作Ⅰ》西安实景互动课堂</p>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="btn-ghost sidebar-toggle-btn" id="btnToggleSidebar" title="展开或收起左侧课程目录">☰ 课程目录</button>
+      <div class="brand" id="btnHome" title="返回路线总览">
+        <div class="brand-seal">长安</div>
+        <div class="brand-text">
+          <h1>长安留学手记</h1>
+          <p>《发展汉语·中级写作Ⅰ》西安实景互动课堂</p>
+        </div>
       </div>
     </div>
 
@@ -134,9 +137,12 @@
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
         <div class="sidebar-title">长安时间线</div>
-        <button class="sort-toggle" id="btnSortToggle" title="切换故事顺序或教材原课顺序">
-          按故事线 ⇄
-        </button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="sort-toggle" id="btnSortToggle" title="切换故事顺序或教材原课顺序">
+            按故事线 ⇄
+          </button>
+          <button class="sidebar-close-btn" id="btnCloseSidebar" title="收起侧边栏">✕</button>
+        </div>
       </div>
       <nav class="chapter-nav" id="chapterNav"></nav>
     </aside>
@@ -175,14 +181,14 @@
   <div class="vocab-popover hidden" id="vocabPopover" role="dialog" aria-live="polite"></div>
 
   <!-- 数据与脚本（带版本号防浏览器缓存错位） -->
-  <script src="js/visuals.js?v=20270102v5"></script>
-  <script src="js/items.js?v=20270102v5"></script>
-  <script src="js/vocab-ru.js?v=20270102v5"></script>
-  <script src="js/student-ux-data.js?v=20270102v5"></script>
-  <script src="js/auth-tracker.js?v=20270102v5"></script>
-  <script src="js/audio-manifest.js?v=20270102v5"></script>
-  <script src="js/data-part1.js?v=20270102v5"></script>
-  <script src="js/data-part2.js?v=20270102v5"></script>
-  <script src="js/app.js?v=20270102v5"></script>
+  <script src="js/visuals.js?v=20270102v6"></script>
+  <script src="js/items.js?v=20270102v6"></script>
+  <script src="js/vocab-ru.js?v=20270102v6"></script>
+  <script src="js/student-ux-data.js?v=20270102v6"></script>
+  <script src="js/auth-tracker.js?v=20270102v6"></script>
+  <script src="js/audio-manifest.js?v=20270102v6"></script>
+  <script src="js/data-part1.js?v=20270102v6"></script>
+  <script src="js/data-part2.js?v=20270102v6"></script>
+  <script src="js/app.js?v=20270102v6"></script>
 </body>
 </html>
